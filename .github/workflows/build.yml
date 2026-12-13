@@ -1,0 +1,61 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --platforms=android --project-name splitbill .
+      - run: flutter test
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk splitbill.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android
+          path: splitbill.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --platforms=windows --project-name splitbill .
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath splitbill-windows.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: splitbill-windows.zip
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+      - run: >
+          gh release create "build-${{ github.run_number }}"
+          splitbill.apk splitbill-windows.zip
+          --title "Сборка ${{ github.run_number }}"
+          --target "${{ github.sha }}"
+          --repo "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
