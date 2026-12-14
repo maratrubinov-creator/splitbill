@@ -49,6 +49,19 @@ class LogicTest {
     }
 
     @Test
+    fun reportByPerson() {
+        val venues = listOf(
+            Venue("Бар", 0, SplitMode.items, items = listOf(
+                Item("Сидр", 50000, setOf(1)), Item("Пицца", 90000, setOf(0, 1, 2)))),
+            Venue("Кафе", 0, amount = 100, present = setOf(0, 1)))
+        assertEquals(
+            listOf(VenuePart("Бар", listOf("Сидр" to 50000, "Пицца (900 на 3)" to 30000)),
+                VenuePart("Кафе", listOf("Чек поровну (1 на 2)" to 50))),
+            personReport(venues, 1))
+        assertEquals(emptyList<VenuePart>(), personReport(venues, 9))
+    }
+
+    @Test
     fun meetingSurvivesJson() {
         val meeting = Meeting("1", "2026-12-14T10:00:00.000", "Пятница", mapOf(0 to "Аня"),
             listOf(Venue("Кафе", 0, SplitMode.items, items = listOf(Item("Сидр", 500, setOf(0))))), 1)

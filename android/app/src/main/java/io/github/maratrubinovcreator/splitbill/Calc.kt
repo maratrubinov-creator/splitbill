@@ -22,6 +22,26 @@ data class Venue(
 
 data class Transfer(val from: Int, val to: Int, val amount: Int)
 
+/** Что досталось человеку в одном заведении: подписи с суммами и их итог. */
+data class VenuePart(val venue: String, val lines: List<Pair<String, Int>>) {
+    val total: Int get() = lines.sumOf { it.second }
+}
+
+/** Траты участника по заведениям; заведения без его долей пропускаются. */
+fun personReport(venues: List<Venue>, id: Int): List<VenuePart> = venues.mapNotNull { venue ->
+    fun label(name: String, price: Int, people: Int) =
+        if (people > 1) "$name (${formatAmount(price)} на $people)" else name
+    val lines = if (venue.mode == SplitMode.equal) {
+        listOfNotNull(shares(venue)[id]?.let { label("Чек поровну", venue.total, venue.present.size) to it })
+    } else {
+        itemShares(venue).mapIndexedNotNull { i, part ->
+            val item = venue.items[i]
+            part[id]?.let { label(item.name, item.price, item.eaters.size) to it }
+        }
+    }
+    if (lines.isEmpty()) null else VenuePart(venue.name, lines)
+}
+
 /** Делит сумму на людей. Остаток раздаётся по одной сотой, начиная с участника номер [start]. */
 fun split(amount: Int, people: Set<Int>, start: Int = 0): Map<Int, Int> {
     if (people.isEmpty()) return emptyMap()

@@ -19,7 +19,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: 9.7.1
-      - run: gradle -p android testDebugUnitTest assembleRelease assembleDebug assembleDebugAndroidTest -PbuildNumber=8
+      - run: gradle -p android testDebugUnitTest assembleRelease assembleDebug assembleDebugAndroidTest -PbuildNumber=9
       - name: Подпись постоянным ключом для проверки обновления
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -63,7 +63,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project windows/Tests/Tests.csproj -c Release
-      - run: dotnet build windows/SplitBill.csproj -c Release -p:Version=1.0.0.8 -o out
+      - run: dotnet build windows/SplitBill.csproj -c Release -p:Version=1.0.0.9 -o out
       - run: Compress-Archive -Path out\splitbill.exe* -DestinationPath splitbill-windows.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

@@ -83,6 +83,16 @@ namespace SplitBill
                 .Select(t => t.From + ">" + t.To + ":" + t.Amount));
             Check(result == "1>0:50000 1>2:50000 2>0:10000", "прямые долги");
 
+            var pizza = new Venue("Бар", 0) { Mode = SplitMode.items };
+            pizza.Items.Add(new Item("Сидр", 50000, new[] { 1 }));
+            pizza.Items.Add(new Item("Пицца", 90000, new[] { 0, 1, 2 }));
+            var cafe = new Venue("Кафе", 0) { Amount = 100 };
+            cafe.Present.UnionWith(new[] { 0, 1 });
+            var report = string.Join("; ", Calc.PersonReport(new[] { pizza, cafe }, 1)
+                .Select(p => p.Venue + ": " + string.Join(", ", p.Lines.Select(l => l.Item1 + "=" + l.Item2))));
+            Check(report == "Бар: Сидр=50000, Пицца (900 на 3)=30000; Кафе: Чек поровну (1 на 2)=50"
+                && Calc.PersonReport(new[] { pizza }, 9).Count == 0, "сводка по участникам");
+
             Check(Calc.ParseAmount("1 500,5") == 150050 && Calc.ParseAmount("abc") == null
                 && Calc.ParseAmount("-1") == null && Calc.Format(150050) == "1500,50", "разбор сумм");
 

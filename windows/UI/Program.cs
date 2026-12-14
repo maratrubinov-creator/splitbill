@@ -94,6 +94,8 @@ namespace SplitBill
                     }
                     form.Height = 1500;
                     Shoot(form, prefix + "6-calc-full.png");
+                    form.ScrollToEnd();
+                    Shoot(form, prefix + "7-by-people.png");
                 }
             }
         }

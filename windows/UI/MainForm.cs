@@ -23,6 +23,7 @@ namespace SplitBill
         string status = "";
         bool busy;
         Field nameField;
+        bool byVenues; // сводка по умолчанию группируется по участникам
 
         Meeting Meeting { get { return store.Current; } }
 
@@ -126,6 +127,11 @@ namespace SplitBill
             if (typing) nameField.Box.Focus();
         }
 
+        public void ScrollToEnd()
+        {
+            scroller.AutoScrollPosition = new Point(0, scroller.Content.Height);
+        }
+
         Stack Card()
         {
             return new Stack { Fill = colors.Card, Padding = new Padding(Ui.S(18)) };
@@ -225,6 +231,29 @@ namespace SplitBill
                     Muted("Заплатил(а) по чекам: " + Calc.Format(paid) + "\nПотратил(а) на себя: " + Calc.Format(share)));
             }
             content.Add(total, Heading("Сводка по позициям"));
+            content.Add(new Wrap(new Control[]
+            {
+                new Btn(colors, "По участникам", Look.Chip, () => Later(() => byVenues = false)) { Selected = !byVenues },
+                new Btn(colors, "По заведениям", Look.Chip, () => Later(() => byVenues = true)) { Selected = byVenues },
+            }));
+            if (!byVenues)
+            {
+                foreach (var p in people)
+                {
+                    var report = Calc.PersonReport(venues, p.Key);
+                    var block = Card();
+                    block.Add(Amount(p.Value, report.Sum(r => r.Total), Ui.Heading));
+                    if (report.Count == 0) block.Add(Muted("Ничего не отмечено"));
+                    foreach (var part in report)
+                    {
+                        block.Add(new Panel { Height = Ui.S(1), BackColor = colors.Line },
+                            Amount(part.Venue, part.Total, Ui.Medium));
+                        foreach (var line in part.Lines) block.Add(Amount(line.Item1, line.Item2, Ui.Body));
+                    }
+                    content.Add(block);
+                }
+                return;
+            }
 
             foreach (var v in venues)
             {

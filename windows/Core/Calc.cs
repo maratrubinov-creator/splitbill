@@ -68,8 +68,46 @@ namespace SplitBill
         }
     }
 
+    /// Что досталось человеку в одном заведении: подписи с суммами и их итог.
+    public class VenuePart
+    {
+        public string Venue;
+        public List<Tuple<string, int>> Lines = new List<Tuple<string, int>>();
+        public int Total { get { return Lines.Sum(l => l.Item2); } }
+    }
+
     public static class Calc
     {
+        /// Траты участника по заведениям; заведения без его долей пропускаются.
+        public static List<VenuePart> PersonReport(IEnumerable<Venue> venues, int id)
+        {
+            Func<string, int, int, string> label = (name, price, people) =>
+                people > 1 ? name + " (" + Format(price) + " на " + people + ")" : name;
+            var result = new List<VenuePart>();
+            foreach (var venue in venues)
+            {
+                var part = new VenuePart { Venue = venue.Name };
+                int value;
+                if (venue.Mode == SplitMode.equal)
+                {
+                    if (Shares(venue).TryGetValue(id, out value))
+                        part.Lines.Add(Tuple.Create(label("Чек поровну", venue.Total, venue.Present.Count), value));
+                }
+                else
+                {
+                    var shares = ItemShares(venue);
+                    for (var i = 0; i < venue.Items.Count; i++)
+                    {
+                        var item = venue.Items[i];
+                        if (shares[i].TryGetValue(id, out value))
+                            part.Lines.Add(Tuple.Create(label(item.Name, item.Price, item.Eaters.Count), value));
+                    }
+                }
+                if (part.Lines.Count > 0) result.Add(part);
+            }
+            return result;
+        }
+
         /// Делит сумму на людей. Остаток раздаётся по одной сотой,
         /// начиная с участника номер start.
         public static SortedDictionary<int, int> Split(int amount, ICollection<int> people, int start = 0)

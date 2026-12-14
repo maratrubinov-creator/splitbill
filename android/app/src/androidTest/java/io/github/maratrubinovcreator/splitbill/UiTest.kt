@@ -3,12 +3,15 @@ package io.github.maratrubinovcreator.splitbill
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -73,6 +76,13 @@ class UiTest {
             rule.onNodeWithText("Тёмная").performClick()
             rule.onNodeWithText("Расчёт").performClick()
             shot("6-calc-dark")
+            val list = rule.onNode(hasScrollToNodeAction())
+            list.performScrollToNode(hasText("Пицца (900 на 3)"))
+            shot("6a-by-people")
+            list.performScrollToNode(hasText("По заведениям"))
+            rule.onNodeWithText("По заведениям").performClick()
+            list.performScrollToNode(hasText("Бар · платил(а) Аня"))
+            shot("6b-by-venues")
         }
         assertEquals("dark", prefs("splitbill").getString("theme", null))
         assertEquals(1, Store.open(context).current.venues.size)

@@ -32,6 +32,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -90,6 +93,7 @@ fun CalcScreen(
     var name by remember(meeting.id) { mutableStateOf("") }
     var renaming by remember { mutableStateOf<Int?>(null) }
     var titling by remember { mutableStateOf(false) }
+    var byPeople by remember { mutableStateOf(true) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -236,7 +240,29 @@ fun CalcScreen(
                     }
                 }
                 item { Heading("Сводка по позициям") }
-                itemsIndexed(meeting.venues) { _, venue ->
+                item {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("По участникам", "По заведениям").forEachIndexed { i, title ->
+                            SegmentedButton(
+                                selected = byPeople == (i == 0),
+                                onClick = { byPeople = i == 0 },
+                                shape = SegmentedButtonDefaults.itemShape(i, 2),
+                            ) { Text(title) }
+                        }
+                    }
+                }
+                if (byPeople) itemsIndexed(people.entries.toList()) { _, (id, person) ->
+                    val report = personReport(meeting.venues, id)
+                    Section {
+                        AmountRow(person, report.sumOf { it.total }, titles.titleLarge)
+                        if (report.isEmpty()) Muted("Ничего не отмечено")
+                        for (part in report) {
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            AmountRow(part.venue, part.total, titles.titleMedium)
+                            for ((label, value) in part.lines) AmountRow(label, value, titles.bodyMedium)
+                        }
+                    }
+                } else itemsIndexed(meeting.venues) { _, venue ->
                     fun list(part: Map<Int, Int>) =
                         part.entries.joinToString(", ") { "${people[it.key]} ${formatAmount(it.value)}" }
                     Section {
