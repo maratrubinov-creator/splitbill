@@ -179,7 +179,7 @@ class _CalcPageState extends State<CalcPage> {
             ]),
             if (people.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Wrap(spacing: 8, runSpacing: 8, children: [
+              Wrap(spacing: 8, runSpacing: 0, children: [
                 for (final p in people.entries)
                   InputChip(
                     label: Text(p.value),

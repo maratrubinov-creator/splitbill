@@ -70,7 +70,7 @@ class _VenuePageState extends State<VenuePage> {
   }
 
   Widget chips(Set<int> selected) {
-    return Wrap(spacing: 8, runSpacing: 8, children: [
+    return Wrap(spacing: 8, runSpacing: 0, children: [
       for (final p in widget.people.entries)
         FilterChip(
           label: Text(p.value),
