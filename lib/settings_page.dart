@@ -32,7 +32,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ? 'У вас последняя версия'
           : 'Доступна сборка ${found.build}';
     } catch (_) {
-      text = 'Не удалось проверить. Нужен интернет и открытый репозиторий.';
+      text = 'Не удалось проверить. Проверьте интернет.';
     }
     if (!mounted) return;
     setState(() {

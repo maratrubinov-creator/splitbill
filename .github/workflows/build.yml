@@ -77,3 +77,12 @@ jobs:
           --repo "${{ github.repository }}"
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Публикация для обновлений
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Секрет RELEASES_TOKEN не задан, обновление не опубликовано"
+          else
+            gh release create "build-${{ github.run_number }}" splitbill.apk splitbill-windows.zip --title "Сборка ${{ github.run_number }}" --notes "" --repo "${{ github.repository_owner }}/splitbill-releases"
+          fi

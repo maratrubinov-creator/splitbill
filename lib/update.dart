@@ -7,7 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 const currentBuild = int.fromEnvironment('BUILD');
 
 const _latest =
-    'https://api.github.com/repos/maratrubinov-creator/splitbill/releases/latest';
+    'https://api.github.com/repos/maratrubinov-creator/splitbill-releases/releases/latest';
 
 class Update {
   Update(this.build, this.url);
