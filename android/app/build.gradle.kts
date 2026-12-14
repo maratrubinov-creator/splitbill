@@ -8,7 +8,11 @@ val buildNumber = (project.findProperty("buildNumber") as String?)?.toInt() ?: 0
 
 android {
     namespace = "io.github.maratrubinovcreator.splitbill"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.maratrubinovcreator.splitbill"
