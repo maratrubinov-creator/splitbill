@@ -1,3 +1,4 @@
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 // Снимки экранов для проверки интерфейса. Запуск: flutter test --update-goldens tool
 import 'dart:convert';
 import 'dart:io';
