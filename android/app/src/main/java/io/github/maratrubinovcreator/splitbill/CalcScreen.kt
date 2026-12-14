@@ -263,18 +263,13 @@ fun CalcScreen(
                         }
                     }
                 } else itemsIndexed(meeting.venues) { _, venue ->
-                    fun list(part: Map<Int, Int>) =
-                        part.entries.joinToString(", ") { "${people[it.key]} ${formatAmount(it.value)}" }
                     Section {
-                        Text("${venue.name} · платил(а) ${people[venue.payer]}", style = titles.titleMedium)
-                        if (venue.mode == SplitMode.equal) {
-                            AmountRow("Чек поровну", venue.total, titles.bodyLarge)
-                            Muted(list(shares(venue)))
-                        } else {
-                            itemShares(venue).forEachIndexed { i, part ->
-                                AmountRow(venue.items[i].name, venue.items[i].price, titles.bodyLarge)
-                                Muted(list(part))
-                            }
+                        AmountRow("${venue.name} · платил(а) ${people[venue.payer]}", venue.total, titles.titleLarge)
+                        for ((id, person) in people) {
+                            val part = personReport(listOf(venue), id).firstOrNull() ?: continue
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            AmountRow(person, part.total, titles.titleMedium)
+                            for ((label, value) in part.lines) AmountRow(label, value, titles.bodyMedium)
                         }
                     }
                 }

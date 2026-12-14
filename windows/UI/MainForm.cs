@@ -127,6 +127,12 @@ namespace SplitBill
             if (typing) nameField.Box.Focus();
         }
 
+        public void GroupByVenues()
+        {
+            byVenues = true;
+            Render();
+        }
+
         public void ScrollToEnd()
         {
             scroller.AutoScrollPosition = new Point(0, scroller.Content.Height);
@@ -258,22 +264,17 @@ namespace SplitBill
             foreach (var v in venues)
             {
                 var block = Card();
-                block.Add(new Text(v.Name + " · платил(а) " + people[v.Payer], Ui.Medium, colors.Text));
-                if (v.Mode == SplitMode.equal)
-                    block.Add(Amount("Чек поровну", v.Total, Ui.Body), Muted(ShareList(Calc.Shares(v))));
-                else
+                block.Add(Amount(v.Name + " · платил(а) " + people[v.Payer], v.Total, Ui.Heading));
+                foreach (var p in people)
                 {
-                    var parts = Calc.ItemShares(v);
-                    for (var i = 0; i < v.Items.Count; i++)
-                        block.Add(Amount(v.Items[i].Name, v.Items[i].Price, Ui.Body), Muted(ShareList(parts[i])));
+                    var part = Calc.PersonReport(new[] { v }, p.Key).FirstOrDefault();
+                    if (part == null) continue;
+                    block.Add(new Panel { Height = Ui.S(1), BackColor = colors.Line },
+                        Amount(p.Value, part.Total, Ui.Medium));
+                    foreach (var line in part.Lines) block.Add(Amount(line.Item1, line.Item2, Ui.Body));
                 }
                 content.Add(block);
             }
-        }
-
-        string ShareList(SortedDictionary<int, int> shares)
-        {
-            return string.Join(", ", shares.Select(e => Meeting.People[e.Key] + " " + Calc.Format(e.Value)));
         }
 
         string AskName(string title, string initial)

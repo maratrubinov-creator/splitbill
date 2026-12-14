@@ -96,6 +96,9 @@ namespace SplitBill
                     Shoot(form, prefix + "6-calc-full.png");
                     form.ScrollToEnd();
                     Shoot(form, prefix + "7-by-people.png");
+                    form.GroupByVenues();
+                    form.ScrollToEnd();
+                    Shoot(form, prefix + "8-by-venues.png");
                 }
             }
         }
