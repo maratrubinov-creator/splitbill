@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:dynamic_color/dynamic_color.dart';
@@ -6,13 +7,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'calc_page.dart';
 import 'history_page.dart';
+import 'migrate.dart';
 import 'settings_page.dart';
 import 'store.dart';
 import 'update.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = Store(await SharedPreferences.getInstance());
+  final prefs = await SharedPreferences.getInstance();
+  if (Platform.isWindows) {
+    await migrateWindows(prefs, Platform.environment['APPDATA']);
+  }
+  final store = Store(prefs);
   runApp(SplitApp(store: store));
 }
 

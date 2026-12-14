@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'calc.dart';
@@ -35,6 +37,42 @@ class _VenuePageState extends State<VenuePage> {
       for (final i in v.items)
         Item(name: i.name, price: i.price, eaters: {...i.eaters}),
     ];
+    initial = snapshot();
+    name.addListener(() => setState(() {}));
+    amount.addListener(() => setState(() {}));
+  }
+
+  late final String initial;
+
+  /// Всё введённое на экране одной строкой, чтобы заметить изменения.
+  String snapshot() => jsonEncode([
+        name.text,
+        amount.text,
+        payer,
+        mode.name,
+        present.toList()..sort(),
+        [
+          for (final i in items) [i.name, i.price, i.eaters.toList()..sort()],
+        ],
+      ]);
+
+  Future<void> confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Выйти без сохранения?'),
+        content: const Text('Изменения в этом заведении пропадут.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Остаться')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Выйти')),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.pop(context);
   }
 
   @override
@@ -101,7 +139,12 @@ class _VenuePageState extends State<VenuePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: snapshot() == initial,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) confirmLeave();
+      },
+      child: Scaffold(
       appBar: AppBar(title: const Text('Заведение')),
       body: SafeArea(
         child: ListView(
@@ -194,6 +237,7 @@ class _VenuePageState extends State<VenuePage> {
           ],
         ),
       ),
+    ),
     );
   }
 }

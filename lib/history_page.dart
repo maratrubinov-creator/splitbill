@@ -47,6 +47,7 @@ class HistoryPage extends StatelessWidget {
                 subtitle: Text('${m.date} · сумма ${formatAmount(m.total)}\n'
                     '${m.people.values.join(', ')}'),
                 trailing: IconButton(
+                  tooltip: 'Удалить расчёт',
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () => confirmDelete(context, m),
                 ),

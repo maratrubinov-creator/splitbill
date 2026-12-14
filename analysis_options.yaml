@@ -1,0 +1,4 @@
+analyzer:
+  exclude:
+    - android/**
+    - windows/**

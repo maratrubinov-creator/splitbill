@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'calc.dart';
 import 'meeting.dart';
 
 /// Всё, что сохраняется на устройстве: история и тема.
@@ -11,17 +12,7 @@ class Store extends ChangeNotifier {
     themeMode = ThemeMode.values.asNameMap()[_prefs.getString('theme')] ??
         ThemeMode.system;
     final raw = _prefs.getString('history');
-    if (raw != null) {
-      try {
-        history = [
-          for (final m in jsonDecode(raw) as List)
-            Meeting.fromJson(m as Map<String, dynamic>),
-        ];
-      } catch (_) {
-        // Не теряем повреждённые данные: откладываем копию.
-        _prefs.setString('history_broken', raw);
-      }
-    }
+    if (raw != null) _load(raw);
     final currentId = _prefs.getString('current');
     current = history.where((m) => m.id == currentId).firstOrNull ??
         Meeting.create();
@@ -32,12 +23,46 @@ class Store extends ChangeNotifier {
   late Meeting current;
   late ThemeMode themeMode;
 
-  /// Вызывается после любого изменения текущего расчёта.
-  void changed() {
-    history.removeWhere((m) => m.id == current.id);
-    if (!current.isEmpty) history.add(current);
+  /// Копия истории, часть которой не удалось прочитать.
+  String? get backup => _prefs.getString('history_broken');
+
+  void _load(String raw) {
+    var broken = false;
+    try {
+      for (final m in jsonDecode(raw) as List) {
+        try {
+          history.add(Meeting.fromJson(m as Map<String, dynamic>));
+        } catch (_) {
+          broken = true; // остальные расчёты всё равно читаем
+        }
+      }
+    } catch (_) {
+      broken = true;
+    }
+    if (broken && backup == null) _prefs.setString('history_broken', raw);
+  }
+
+  /// Вызывается после любого изменения расчёта (по умолчанию текущего).
+  void changed([Meeting? meeting]) {
+    final changedOne = meeting ?? current;
+    history.removeWhere((m) => m.id == changedOne.id);
+    if (!changedOne.isEmpty) history.add(changedOne);
     history.sort((a, b) => b.created.compareTo(a.created));
     _save();
+  }
+
+  /// Возвращает удалённое заведение, если его участники ещё на месте.
+  void restoreVenue(Meeting meeting, int index, Venue venue) {
+    if (meeting != current && !history.contains(meeting)) return;
+    final used = {
+      venue.payer,
+      if (venue.mode == SplitMode.equal) ...venue.present,
+      if (venue.mode == SplitMode.items)
+        for (final item in venue.items) ...item.eaters,
+    };
+    if (!used.every(meeting.people.containsKey)) return;
+    meeting.venues.insert(index.clamp(0, meeting.venues.length), venue);
+    changed(meeting);
   }
 
   void open(Meeting meeting) {

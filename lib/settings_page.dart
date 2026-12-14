@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'main.dart';
 import 'store.dart';
@@ -31,8 +35,14 @@ class _SettingsPageState extends State<SettingsPage> {
       text = found == null
           ? 'У вас последняя версия'
           : 'Доступна сборка ${found.build}';
+    } on UpdateError catch (e) {
+      text = e.message;
+    } on IOException {
+      text = 'Нет связи. Проверьте интернет.';
+    } on TimeoutException {
+      text = 'Сервер не отвечает. Попробуйте позже.';
     } catch (_) {
-      text = 'Не удалось проверить. Проверьте интернет.';
+      text = 'Не удалось проверить обновления';
     }
     if (!mounted) return;
     setState(() {
@@ -40,6 +50,23 @@ class _SettingsPageState extends State<SettingsPage> {
       status = text;
       update = found;
     });
+  }
+
+  Future<void> openDownload() async {
+    var opened = false;
+    try {
+      opened = await download(update!);
+    } catch (_) {}
+    if (!opened && mounted) {
+      setState(() => status = 'Не удалось открыть ссылку на скачивание');
+    }
+  }
+
+  Future<void> copyBackup() async {
+    await Clipboard.setData(ClipboardData(text: widget.store.backup!));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Копия в буфере обмена')));
   }
 
   @override
@@ -50,6 +77,14 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: pagePadding(context),
         children: [
+          if (widget.store.backup != null)
+            Card(
+              child: ListTile(
+                title: const Text('Часть истории не прочиталась'),
+                subtitle: const Text('Нажмите, чтобы скопировать резервную копию'),
+                onTap: copyBackup,
+              ),
+            ),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -91,7 +126,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ? null
                         : update == null
                             ? check
-                            : () => download(update!),
+                            : openDownload,
                     child: Text(update == null
                         ? 'Проверить обновления'
                         : 'Скачать обновление'),

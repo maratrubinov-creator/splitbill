@@ -9,6 +9,13 @@ const currentBuild = int.fromEnvironment('BUILD');
 const _latest =
     'https://api.github.com/repos/maratrubinov-creator/splitbill-releases/releases/latest';
 
+/// Ошибка с понятным для человека текстом.
+class UpdateError implements Exception {
+  UpdateError(this.message);
+
+  final String message;
+}
+
 class Update {
   Update(this.build, this.url);
 
@@ -25,8 +32,11 @@ Future<Update?> checkUpdate() async {
     request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
     final response =
         await request.close().timeout(const Duration(seconds: 15));
+    if (response.statusCode == 403 || response.statusCode == 429) {
+      throw UpdateError('GitHub временно ограничил запросы. Попробуйте позже.');
+    }
     if (response.statusCode != 200) {
-      throw Exception('Сервер ответил ${response.statusCode}');
+      throw UpdateError('Сервер обновлений ответил ${response.statusCode}');
     }
     final body = await response
         .transform(utf8.decoder)
@@ -38,8 +48,12 @@ Future<Update?> checkUpdate() async {
     if (build <= currentBuild) return null;
     final file =
         Platform.isAndroid ? 'splitbill.apk' : 'splitbill-windows.zip';
-    final asset =
-        (json['assets'] as List).firstWhere((a) => a['name'] == file);
+    final asset = (json['assets'] as List)
+        .where((a) => a['name'] == file)
+        .firstOrNull;
+    if (asset == null) {
+      throw UpdateError('В новой версии пока нет файла для этой системы');
+    }
     return Update(build, Uri.parse(asset['browser_download_url'] as String));
   } finally {
     client.close();

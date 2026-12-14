@@ -31,7 +31,8 @@ class _CalcPageState extends State<CalcPage> {
   Future<void> rename() async {
     final title = await showDialog<String>(
       context: context,
-      builder: (_) => TitleDialog(initial: meeting.title),
+      builder: (_) =>
+          TitleDialog(heading: 'Название расчёта', initial: meeting.title),
     );
     if (title == null || !mounted) return;
     update(() => meeting.title = capitalize(title.trim()));
@@ -43,9 +44,47 @@ class _CalcPageState extends State<CalcPage> {
     super.dispose();
   }
 
+  void say(String text) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(text)));
+
+  bool isTaken(String name, [int? except]) => people.entries.any(
+      (p) => p.key != except && p.value.toLowerCase() == name.toLowerCase());
+
+  Future<void> renamePerson(int id) async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          TitleDialog(heading: 'Имя участника', initial: people[id]!),
+    );
+    if (text == null || !mounted) return;
+    final name = capitalize(text.trim());
+    if (name.isEmpty) return;
+    if (isTaken(name, id)) return say('Участник с таким именем уже есть');
+    update(() => people[id] = name);
+  }
+
+  void deleteVenue(Venue venue) {
+    final from = meeting;
+    final store = widget.store;
+    final index = venues.indexOf(venue);
+    update(() => venues.remove(venue));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('«${venue.name}» удалено'),
+        duration: const Duration(seconds: 6),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Отменить',
+          onPressed: () => store.restoreVenue(from, index, venue),
+        ),
+      ));
+  }
+
   void addPerson() {
     final name = capitalize(nameField.text.trim());
-    if (name.isEmpty || people.containsValue(name)) return;
+    if (name.isEmpty) return;
+    if (isTaken(name)) return say('Участник с таким именем уже есть');
     update(() => people[meeting.nextId++] = name);
     nameField.clear();
   }
@@ -183,6 +222,8 @@ class _CalcPageState extends State<CalcPage> {
                 for (final p in people.entries)
                   InputChip(
                     label: Text(p.value),
+                    tooltip: 'Переименовать',
+                    onPressed: () => renamePerson(p.key),
                     onDeleted: () => removePerson(p.key),
                   ),
               ]),
@@ -200,7 +241,7 @@ class _CalcPageState extends State<CalcPage> {
                 trailing: IconButton(
                   tooltip: 'Удалить заведение',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => update(() => venues.remove(v)),
+                  onPressed: () => deleteVenue(v),
                 ),
               ),
             ),
@@ -245,10 +286,10 @@ class _CalcPageState extends State<CalcPage> {
                   amountRow('Чек поровну', v.total, titles.bodyLarge),
                   Text(shareList(shares(v)), style: muted),
                 ] else
-                  for (final item in v.items) ...[
-                    amountRow(item.name, item.price, titles.bodyLarge),
-                    Text(shareList(split(item.price, item.eaters)),
-                        style: muted),
+                  for (final (i, part) in itemShares(v).indexed) ...[
+                    amountRow(v.items[i].name, v.items[i].price,
+                        titles.bodyLarge),
+                    Text(shareList(part), style: muted),
                     const SizedBox(height: 4),
                   ],
               ]),
@@ -260,8 +301,10 @@ class _CalcPageState extends State<CalcPage> {
 }
 
 class TitleDialog extends StatefulWidget {
-  const TitleDialog({super.key, required this.initial});
+  const TitleDialog(
+      {super.key, required this.heading, required this.initial});
 
+  final String heading;
   final String initial;
 
   @override
@@ -280,7 +323,7 @@ class _TitleDialogState extends State<TitleDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Название расчёта'),
+      title: Text(widget.heading),
       content: TextField(
         controller: field,
         autofocus: true,

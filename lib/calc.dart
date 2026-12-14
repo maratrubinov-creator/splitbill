@@ -34,15 +34,27 @@ class Transfer {
   final int amount;
 }
 
-/// Делит сумму на людей. Остаток раздаётся по одной сотой.
-Map<int, int> split(int amount, Set<int> people) {
+/// Делит сумму на людей. Остаток раздаётся по одной сотой,
+/// начиная с участника номер [start].
+Map<int, int> split(int amount, Set<int> people, [int start = 0]) {
   if (people.isEmpty) return {};
   final ids = people.toList()..sort();
   final base = amount ~/ ids.length;
   final rest = amount % ids.length;
   return {
-    for (var i = 0; i < ids.length; i++) ids[i]: base + (i < rest ? 1 : 0),
+    for (var i = 0; i < ids.length; i++) ids[i]: base + ((i - start) % ids.length < rest ? 1 : 0),
   };
+}
+
+/// Доли по каждой позиции. Лишние сотые по очереди достаются разным людям.
+List<Map<int, int>> itemShares(Venue venue) {
+  var start = 0;
+  final result = <Map<int, int>>[];
+  for (final item in venue.items) {
+    result.add(split(item.price, item.eaters, start));
+    if (item.eaters.isNotEmpty) start += item.price % item.eaters.length;
+  }
+  return result;
 }
 
 /// Доли людей в чеке одного заведения.
@@ -51,9 +63,8 @@ Map<int, int> shares(Venue venue) {
     return split(venue.amount, venue.present);
   }
   final result = <int, int>{};
-  for (final item in venue.items) {
-    split(item.price, item.eaters)
-        .forEach((id, v) => result[id] = (result[id] ?? 0) + v);
+  for (final part in itemShares(venue)) {
+    part.forEach((id, v) => result[id] = (result[id] ?? 0) + v);
   }
   return result;
 }
@@ -82,7 +93,8 @@ List<Transfer> settleDirect(List<Venue> venues) {
 
 /// "1500", "1500,5", "99.90" -> сотые доли. null, если это не число.
 int? parseAmount(String text) {
-  final value = double.tryParse(text.trim().replaceAll(',', '.'));
+  final value = double.tryParse(
+      text.replaceAll(RegExp(r'\s'), '').replaceAll(',', '.'));
   if (value == null || !value.isFinite || value <= 0 || value > 1e9) return null;
   final cents = (value * 100).round();
   return cents > 0 ? cents : null;
