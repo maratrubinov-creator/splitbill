@@ -29,7 +29,6 @@ class _HomePageState extends State<HomePage> {
   final List<Venue> venues = [];
   final nameField = TextEditingController();
   int nextId = 0;
-  bool direct = true;
 
   @override
   void dispose() {
@@ -38,7 +37,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void addPerson() {
-    final name = nameField.text.trim();
+    final name = capitalize(nameField.text.trim());
     if (name.isEmpty || people.containsValue(name)) return;
     setState(() => people[nextId++] = name);
     nameField.clear();
@@ -85,6 +84,17 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  String shareList(Map<int, int> shares) => shares.entries
+      .map((e) => '${people[e.key]} ${formatAmount(e.value)}')
+      .join(', ');
+
+  Widget summaryLine(String title, int price, Map<int, int> shares) =>
+      ListTile(
+        dense: true,
+        title: Text('$title: ${formatAmount(price)}'),
+        subtitle: Text(shareList(shares)),
+      );
+
   int paidBy(int id) => venues
       .where((v) => v.payer == id)
       .fold(0, (sum, v) => sum + v.total);
@@ -94,8 +104,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final transfers =
-        direct ? settleDirect(venues) : settle(balances(venues));
+    final transfers = settleDirect(venues);
     final titles = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -109,6 +118,7 @@ class _HomePageState extends State<HomePage> {
               Expanded(
                 child: TextField(
                   controller: nameField,
+                  textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(labelText: 'Имя'),
                   onSubmitted: (_) => addPerson(),
                 ),
@@ -147,15 +157,7 @@ class _HomePageState extends State<HomePage> {
               for (final p in people.entries)
                 Text('${p.value}: заплачено ${formatAmount(paidBy(p.key))}, '
                     'своя доля ${formatAmount(shareOf(p.key))}'),
-              const SizedBox(height: 12),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: true, label: Text('Напрямую')),
-                  ButtonSegment(value: false, label: Text('Меньше переводов')),
-                ],
-                selected: {direct},
-                onSelectionChanged: (s) => setState(() => direct = s.first),
-              ),
+              const SizedBox(height: 8),
             ],
             if (transfers.isEmpty) const Text('Переводы не нужны'),
             for (final t in transfers)
@@ -163,6 +165,21 @@ class _HomePageState extends State<HomePage> {
                 title: Text('${people[t.from]} → ${people[t.to]}'),
                 trailing: Text(formatAmount(t.amount), style: titles.titleMedium),
               ),
+          if (venues.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text('Сводка по позициям', style: titles.titleLarge),
+            for (final v in venues) ...[
+              const SizedBox(height: 8),
+              Text('${v.name} (платил(а) ${people[v.payer]})',
+                  style: titles.titleMedium),
+              if (v.mode == SplitMode.equal)
+                summaryLine('Чек поровну', v.total, shares(v))
+              else
+                for (final item in v.items)
+                  summaryLine(item.name, item.price,
+                      split(item.price, item.eaters)),
+            ],
+          ],
           ],
         ),
       ),
@@ -229,7 +246,7 @@ class _VenuePageState extends State<VenuePage> {
     if (mode == SplitMode.items && items.any((i) => i.eaters.isEmpty)) {
       return warn('У каждой позиции отметьте хотя бы одного человека');
     }
-    final venue = Venue(name: name.text.trim(), payer: payer)
+    final venue = Venue(name: capitalize(name.text.trim()), payer: payer)
       ..mode = mode
       ..amount = total ?? 0
       ..present = present
@@ -268,6 +285,7 @@ class _VenuePageState extends State<VenuePage> {
           children: [
             TextField(
               controller: name,
+              textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'Название'),
             ),
             const SizedBox(height: 16),
@@ -361,7 +379,7 @@ class _ItemDialogState extends State<ItemDialog> {
       setState(() => error = 'Введите число больше нуля');
       return;
     }
-    final title = name.text.trim();
+    final title = capitalize(name.text.trim());
     Navigator.pop(
       context,
       Item(
@@ -379,6 +397,7 @@ class _ItemDialogState extends State<ItemDialog> {
         TextField(
           controller: name,
           autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(labelText: 'Название'),
         ),
         TextField(
