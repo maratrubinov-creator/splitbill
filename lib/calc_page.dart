@@ -219,13 +219,19 @@ class _CalcPageState extends State<CalcPage> {
                 amountRow('${people[t.from]} → ${people[t.to]}', t.amount,
                     titles.titleMedium),
               const Divider(height: 32),
+              Text('Кто сколько потратил', style: titles.titleMedium),
               for (final p in people.entries)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(
-                    '${p.value}: заплачено ${formatAmount(paidBy(p.key))}, '
-                    'своя доля ${formatAmount(shareOf(p.key))}',
-                    style: muted,
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(p.value, style: titles.bodyLarge),
+                      Text('Заплатил(а) по чекам: ${formatAmount(paidBy(p.key))}',
+                          style: muted),
+                      Text('Потратил(а) на себя: ${formatAmount(shareOf(p.key))}',
+                          style: muted),
+                    ],
                   ),
                 ),
             ]),
