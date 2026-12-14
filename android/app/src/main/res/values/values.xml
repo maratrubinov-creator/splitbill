@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Кто кому должен</string>
+    <color name="ic_launcher_background">#006A60</color>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

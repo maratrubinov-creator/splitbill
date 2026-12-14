@@ -1,0 +1,164 @@
+// Расчёты без интерфейса. Все суммы хранятся целым числом сотых долей,
+// чтобы не было ошибок округления.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace SplitBill
+{
+    public enum SplitMode { equal, items }
+
+    public class Item
+    {
+        public string Name;
+        public int Price;
+        public HashSet<int> Eaters = new HashSet<int>(); // кто это ел или пил
+
+        public Item(string name, int price, IEnumerable<int> eaters = null)
+        {
+            Name = name;
+            Price = price;
+            if (eaters != null) Eaters.UnionWith(eaters);
+        }
+    }
+
+    public class Venue
+    {
+        public string Name;
+        public int Payer;
+        public SplitMode Mode = SplitMode.equal;
+        public int Amount; // сумма чека при делении поровну
+        public HashSet<int> Present = new HashSet<int>();
+        public List<Item> Items = new List<Item>();
+
+        public Venue(string name, int payer)
+        {
+            Name = name;
+            Payer = payer;
+        }
+
+        public int Total
+        {
+            get { return Mode == SplitMode.equal ? Amount : Items.Sum(i => i.Price); }
+        }
+
+        public Venue Copy()
+        {
+            return new Venue(Name, Payer)
+            {
+                Mode = Mode,
+                Amount = Amount,
+                Present = new HashSet<int>(Present),
+                Items = Items.Select(i => new Item(i.Name, i.Price, i.Eaters)).ToList(),
+            };
+        }
+    }
+
+    public class Transfer
+    {
+        public int From, To, Amount;
+
+        public Transfer(int from, int to, int amount)
+        {
+            From = from;
+            To = to;
+            Amount = amount;
+        }
+    }
+
+    public static class Calc
+    {
+        /// Делит сумму на людей. Остаток раздаётся по одной сотой,
+        /// начиная с участника номер start.
+        public static SortedDictionary<int, int> Split(int amount, ICollection<int> people, int start = 0)
+        {
+            var result = new SortedDictionary<int, int>();
+            if (people.Count == 0) return result;
+            var ids = people.OrderBy(i => i).ToList();
+            var n = ids.Count;
+            var each = amount / n;
+            var rest = amount % n;
+            for (var i = 0; i < n; i++)
+                result[ids[i]] = each + ((((i - start) % n) + n) % n < rest ? 1 : 0);
+            return result;
+        }
+
+        /// Доли по каждой позиции. Лишние сотые по очереди достаются разным людям.
+        public static List<SortedDictionary<int, int>> ItemShares(Venue venue)
+        {
+            var start = 0;
+            var result = new List<SortedDictionary<int, int>>();
+            foreach (var item in venue.Items)
+            {
+                result.Add(Split(item.Price, item.Eaters, start));
+                if (item.Eaters.Count > 0) start += item.Price % item.Eaters.Count;
+            }
+            return result;
+        }
+
+        /// Доли людей в чеке одного заведения.
+        public static SortedDictionary<int, int> Shares(Venue venue)
+        {
+            if (venue.Mode == SplitMode.equal) return Split(venue.Amount, venue.Present);
+            var result = new SortedDictionary<int, int>();
+            foreach (var part in ItemShares(venue))
+                foreach (var p in part)
+                {
+                    int old;
+                    result.TryGetValue(p.Key, out old);
+                    result[p.Key] = old + p.Value;
+                }
+            return result;
+        }
+
+        /// Прямые долги: каждый должен тому, кто за него платил.
+        /// Встречные долги одной пары взаимно вычитаются.
+        public static List<Transfer> SettleDirect(IEnumerable<Venue> venues)
+        {
+            // Ключ: пара (меньший id, больший id). Плюс: первый должен второму.
+            var debts = new Dictionary<Tuple<int, int>, int>();
+            foreach (var venue in venues)
+                foreach (var share in Shares(venue))
+                {
+                    int id = share.Key, payer = venue.Payer;
+                    if (id == payer) continue;
+                    var key = Tuple.Create(Math.Min(id, payer), Math.Max(id, payer));
+                    int old;
+                    debts.TryGetValue(key, out old);
+                    debts[key] = old + (id < payer ? share.Value : -share.Value);
+                }
+            return debts.Where(d => d.Value != 0)
+                .Select(d => d.Value > 0
+                    ? new Transfer(d.Key.Item1, d.Key.Item2, d.Value)
+                    : new Transfer(d.Key.Item2, d.Key.Item1, -d.Value))
+                .OrderBy(t => t.From).ThenBy(t => t.To).ToList();
+        }
+
+        /// "1500", "1500,5", "99.90" -> сотые доли. null, если это не число.
+        public static int? ParseAmount(string text)
+        {
+            var clean = Regex.Replace(text ?? "", @"\s", "").Replace(',', '.');
+            double value;
+            if (!double.TryParse(clean, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value)
+                || value <= 0 || value > 1e7) return null;
+            var cents = (int)Math.Round(value * 100, MidpointRounding.AwayFromZero);
+            return cents > 0 ? cents : (int?)null;
+        }
+
+        /// Первая буква заглавная.
+        public static string Capitalize(string text)
+        {
+            return string.IsNullOrEmpty(text) ? "" : char.ToUpper(text[0]) + text.Substring(1);
+        }
+
+        public static string Format(int cents)
+        {
+            var sign = cents < 0 ? "-" : "";
+            var abs = Math.Abs(cents);
+            var whole = sign + (abs / 100);
+            return abs % 100 == 0 ? whole : whole + "," + (abs % 100).ToString("00");
+        }
+    }
+}

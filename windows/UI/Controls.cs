@@ -1,0 +1,356 @@
+// Простые элементы интерфейса. Рисуются средствами GDI+, на процессоре.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace SplitBill
+{
+    public static class Ui
+    {
+        static float scale;
+
+        public static int S(int value)
+        {
+            if (scale == 0)
+                using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
+            return (int)Math.Round(value * scale);
+        }
+
+        public static readonly Font Body = new Font("Segoe UI", 10.5f);
+        public static readonly Font Small = new Font("Segoe UI", 9.5f);
+        public static readonly Font Medium = new Font("Segoe UI", 11f, FontStyle.Bold);
+        public static readonly Font Heading = new Font("Segoe UI", 14f);
+
+        public static GraphicsPath Round(Rectangle r, int radius)
+        {
+            var path = new GraphicsPath();
+            var d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            if (d <= 0) { path.AddRectangle(r); return path; }
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static void Clear(Control control)
+        {
+            var old = control.Controls.Cast<Control>().ToList();
+            control.Controls.Clear();
+            foreach (var c in old) c.Dispose();
+        }
+    }
+
+    /// Элемент, который сам раскладывает содержимое под заданную ширину.
+    public interface IArrange
+    {
+        int Arrange(int width);
+    }
+
+    /// Элементы друг под другом. С цветом Fill выглядит как карточка.
+    public class Stack : Panel, IArrange
+    {
+        public int Gap = Ui.S(8);
+        Color? fill;
+        /// Цвет карточки: его наследуют и вложенные подписи.
+        public Color? Fill
+        {
+            get { return fill; }
+            set
+            {
+                fill = value;
+                if (value != null) BackColor = value.Value;
+            }
+        }
+
+        public Stack() { DoubleBuffered = true; }
+
+        public Stack Add(params Control[] children)
+        {
+            Controls.AddRange(children);
+            return this;
+        }
+
+        public int Arrange(int width)
+        {
+            var inner = Math.Max(1, width - Padding.Horizontal);
+            var y = Padding.Top;
+            var first = true;
+            foreach (Control child in Controls)
+            {
+                if (!first) y += Gap;
+                first = false;
+                var arrange = child as IArrange;
+                var height = arrange != null ? arrange.Arrange(inner) : child.Height;
+                child.SetBounds(Padding.Left, y, inner, height);
+                y += height;
+            }
+            var total = y + Padding.Bottom;
+            Size = new Size(width, total);
+            Invalidate();
+            return total;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (fill == null)
+            {
+                base.OnPaintBackground(e);
+                return;
+            }
+            e.Graphics.Clear(Parent == null ? fill.Value : Parent.BackColor);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(16)))
+            using (var brush = new SolidBrush(fill.Value))
+                e.Graphics.FillPath(brush, path);
+        }
+    }
+
+    /// Текст с переносом строк.
+    public class Text : Label, IArrange
+    {
+        public Text(string text, Font font, Color color)
+        {
+            AutoSize = false;
+            UseMnemonic = false;
+            Font = font;
+            ForeColor = color;
+            base.Text = text;
+        }
+
+        public int Arrange(int width)
+        {
+            var size = TextRenderer.MeasureText(base.Text, Font, new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            return size.Height + Ui.S(2);
+        }
+    }
+
+    /// Подпись слева, элементы справа.
+    public class Line : Panel, IArrange
+    {
+        readonly Control main;
+        readonly Control[] right;
+
+        public Line(Control main, params Control[] right)
+        {
+            this.main = main;
+            this.right = right;
+            Controls.Add(main);
+            Controls.AddRange(right);
+        }
+
+        public int Arrange(int width)
+        {
+            var gap = Ui.S(8);
+            var used = right.Sum(c => c.Width) + gap * right.Length;
+            var mainWidth = Math.Max(1, width - used);
+            var arrange = main as IArrange;
+            var mainHeight = arrange != null ? arrange.Arrange(mainWidth) : main.Height;
+            var height = right.Aggregate(mainHeight, (h, c) => Math.Max(h, c.Height));
+            main.SetBounds(0, (height - mainHeight) / 2, mainWidth, mainHeight);
+            var x = mainWidth + gap;
+            foreach (var c in right)
+            {
+                c.SetBounds(x, (height - c.Height) / 2, c.Width, c.Height);
+                x += c.Width + gap;
+            }
+            Size = new Size(width, height);
+            return height;
+        }
+    }
+
+    /// Элементы в строку с переносом.
+    public class Wrap : Panel, IArrange
+    {
+        public Wrap(IEnumerable<Control> children)
+        {
+            Controls.AddRange(children.ToArray());
+        }
+
+        public int Arrange(int width)
+        {
+            int x = 0, y = 0, row = 0, gap = Ui.S(8);
+            foreach (Control c in Controls)
+            {
+                if (x > 0 && x + c.Width > width)
+                {
+                    x = 0;
+                    y += row + gap;
+                    row = 0;
+                }
+                c.Location = new Point(x, y);
+                x += c.Width + gap;
+                row = Math.Max(row, c.Height);
+            }
+            Size = new Size(width, y + row);
+            return y + row;
+        }
+    }
+
+    /// Имя участника и крестик рядом.
+    public class Pair : Panel
+    {
+        public Pair(Control first, Control second)
+        {
+            first.Location = Point.Empty;
+            second.Location = new Point(first.Width, 0);
+            Controls.Add(first);
+            Controls.Add(second);
+            Size = new Size(first.Width + second.Width, Math.Max(first.Height, second.Height));
+        }
+    }
+
+    public enum Look { Filled, Outlined, Plain, Chip, Card }
+
+    public class Btn : Button
+    {
+        readonly Palette colors;
+        readonly Look look;
+        public bool Selected;
+        /// Вторая, приглушённая строка (для карточек).
+        public string Sub;
+
+        public Btn(Palette colors, string text, Look look, Action click)
+        {
+            this.colors = colors;
+            this.look = look;
+            Text = text;
+            UseMnemonic = false;
+            Font = look == Look.Card ? Ui.Body : Ui.Medium;
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            var width = TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
+            Size = new Size(width + Ui.S(look == Look.Chip ? 28 : 36), Ui.S(look == Look.Chip ? 34 : 42));
+            if (click != null) Click += (s, e) => click();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent == null ? colors.Back : Parent.BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            var radius = look == Look.Chip ? Ui.S(8) : look == Look.Card ? Ui.S(16) : Height / 2;
+            var fill = look == Look.Filled ? colors.Accent
+                : look == Look.Card ? colors.Card
+                : Selected ? colors.Selected : Color.Transparent;
+            var text = look == Look.Filled ? colors.OnAccent
+                : look == Look.Plain || look == Look.Outlined ? colors.Accent : colors.Text;
+            if (Selected) text = colors.Text;
+            if (!Enabled)
+            {
+                fill = colors.Field;
+                text = colors.Muted;
+            }
+            using (var path = Ui.Round(r, radius))
+            {
+                if (fill != Color.Transparent)
+                    using (var brush = new SolidBrush(fill)) g.FillPath(brush, path);
+                if (look == Look.Outlined || (look == Look.Chip && !Selected))
+                    using (var pen = new Pen(colors.Line)) g.DrawPath(pen, path);
+                if (Focused && ShowFocusCues)
+                    using (var pen = new Pen(colors.Text, Ui.S(2))) g.DrawPath(pen, path);
+            }
+            if (look == Look.Card)
+            {
+                const TextFormatFlags flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+                var line = Ui.S(24);
+                TextRenderer.DrawText(g, Text, Ui.Medium,
+                    new Rectangle(Ui.S(16), Ui.S(10), Width - Ui.S(32), line), text, flags);
+                if (Sub != null)
+                    TextRenderer.DrawText(g, Sub, Ui.Small,
+                        new Rectangle(Ui.S(16), Ui.S(12) + line, Width - Ui.S(32), Height - line - Ui.S(16)),
+                        colors.Muted, flags);
+                return;
+            }
+            TextRenderer.DrawText(g, Text, Font, r, text, TextFormatFlags.HorizontalCenter
+                | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    /// Поле ввода с подписью.
+    public class Field : Panel, IArrange
+    {
+        public readonly TextBox Box;
+        readonly Label caption;
+
+        public Field(Palette colors, string label, string value)
+        {
+            BackColor = colors.Field;
+            caption = new Label
+            {
+                Text = label, Font = Ui.Small, ForeColor = colors.Muted, AutoSize = true,
+                Location = new Point(Ui.S(12), Ui.S(5)), UseMnemonic = false,
+            };
+            Box = new TextBox
+            {
+                Text = value, Font = Ui.Body, BorderStyle = BorderStyle.None,
+                BackColor = colors.Field, ForeColor = colors.Text, AccessibleName = label,
+            };
+            Controls.Add(Box);
+            Controls.Add(caption);
+            Height = Ui.S(52);
+            Click += (s, e) => Box.Focus();
+        }
+
+        public int Arrange(int width)
+        {
+            var height = Math.Max(Ui.S(52), Ui.S(25) + Box.PreferredHeight + Ui.S(4));
+            Size = new Size(width, height);
+            Box.SetBounds(Ui.S(14), Ui.S(26), Math.Max(1, width - Ui.S(28)), Box.PreferredHeight);
+            return height;
+        }
+    }
+
+    /// Прокручиваемая колонка по центру окна.
+    public class Scroller : Panel
+    {
+        public readonly Stack Content = new Stack { Padding = new Padding(Ui.S(16)), Gap = Ui.S(10) };
+        readonly Palette colors;
+
+        public Scroller(Palette colors)
+        {
+            this.colors = colors;
+            Dock = DockStyle.Fill;
+            AutoScroll = true;
+            BackColor = colors.Back;
+            Controls.Add(Content);
+        }
+
+        public void Arrange()
+        {
+            if (ClientSize.Width <= 0) return;
+            var scrolled = -AutoScrollPosition.Y;
+            AutoScrollPosition = Point.Empty;
+            // Место под вертикальную полосу оставляем всегда: тогда нет горизонтальной.
+            var room = Width - SystemInformation.VerticalScrollBarWidth;
+            var width = Math.Max(1, Math.Min(room, Ui.S(760)));
+            Content.Arrange(width);
+            Content.Location = new Point((room - width) / 2, 0);
+            AutoScrollPosition = new Point(0, scrolled);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            colors.ScrollBars(this);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Arrange();
+        }
+
+        /// Прокрутка не должна прыгать к элементу в фокусе.
+        protected override Point ScrollToControl(Control active)
+        {
+            return DisplayRectangle.Location;
+        }
+    }
+}

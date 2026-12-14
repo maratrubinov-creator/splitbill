@@ -19,20 +19,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
-          channel: stable
-          flutter-version: 3.50.3
-      - run: flutter create --platforms=android --org io.github.maratrubinovcreator --project-name splitbill .
-      - run: python3 tool/brand.py
-      - run: flutter test
-      - run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }}
+          gradle-version: 9.7.1
+      - run: gradle -p android testReleaseUnitTest assembleRelease -PbuildNumber=${{ github.run_number }}
       - name: Постоянная подпись
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          apk=build/app/outputs/flutter-apk/app-release.apk
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
           if [ -z "$SIGNING_KEY" ]; then
             echo "::error::Нет секрета SIGNING_KEY: без постоянной подписи не выпускаем"
             exit 1
@@ -49,14 +45,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
-          channel: stable
-          flutter-version: 3.50.3
-      - run: flutter create --platforms=windows --org io.github.maratrubinovcreator --project-name splitbill .
-      - run: python tool/brand.py
-      - run: flutter build windows --release --dart-define=BUILD=${{ github.run_number }}
-      - run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath splitbill-windows.zip
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project windows/Tests/Tests.csproj -c Release
+      - run: dotnet build windows/SplitBill.csproj -c Release -p:Version=1.0.0.${{ github.run_number }} -o out
+      - run: Compress-Archive -Path out\splitbill.exe* -DestinationPath splitbill-windows.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: windows

@@ -1,0 +1,7 @@
+bin/
+obj/
+build/
+.gradle/
+local.properties
+*.apk
+*.p12

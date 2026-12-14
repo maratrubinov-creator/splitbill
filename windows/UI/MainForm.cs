@@ -1,0 +1,469 @@
+// Главное окно: расчёт, история, настройки.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace SplitBill
+{
+    public class MainForm : Form
+    {
+        readonly Store store;
+        Palette colors;
+        Scroller scroller;
+        Panel undoBar;
+        readonly Timer undoTimer = new Timer { Interval = 6000 };
+        public int Tab;
+        UpdateInfo update;
+        string status = "";
+        bool busy;
+        Field nameField;
+
+        Meeting Meeting { get { return store.Current; } }
+
+        public MainForm(Store store)
+        {
+            this.store = store;
+            Text = "Кто кому должен";
+            Font = Ui.Body;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch (Exception) { }
+            ClientSize = new Size(Ui.S(640), Math.Min(Ui.S(760), Screen.PrimaryScreen.WorkingArea.Height - Ui.S(60)));
+            MinimumSize = new Size(Ui.S(440), Ui.S(480));
+            StartPosition = FormStartPosition.CenterScreen;
+            undoTimer.Tick += (s, e) => HideUndo();
+            Render();
+            SystemEvents.UserPreferenceChanged += ThemeChanged;
+            FormClosed += (s, e) => SystemEvents.UserPreferenceChanged -= ThemeChanged;
+        }
+
+        void ThemeChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (store.Theme == ThemeMode.system && Palette.For(ThemeMode.system).Dark != colors.Dark)
+                Later(() => { });
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            colors.TitleBar(this);
+        }
+
+        protected override async void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            scroller.Arrange();
+            if (UpdateInfo.Current == 0) return;
+            try
+            {
+                update = await UpdateInfo.Check();
+                if (update == null) return;
+                status = "Доступна сборка " + update.Build;
+                Later(() => { });
+            }
+            catch (Exception) { }
+        }
+
+        void Later(Action change)
+        {
+            // Элемент, вызвавший изменение, нельзя уничтожать внутри его же события.
+            Action run = () =>
+            {
+                change();
+                Render();
+            };
+            if (IsHandleCreated) BeginInvoke(run); else run();
+        }
+
+        void Change(Action change)
+        {
+            Later(() =>
+            {
+                change();
+                store.Changed();
+            });
+        }
+
+        public void Render()
+        {
+            var scrolled = scroller == null || (int)scroller.Tag != Tab ? 0 : -scroller.AutoScrollPosition.Y;
+            colors = Palette.For(store.Theme);
+            BackColor = colors.Back;
+            ForeColor = colors.Text;
+            if (IsHandleCreated) colors.TitleBar(this);
+            SuspendLayout();
+            var typed = nameField != null && !nameField.IsDisposed ? nameField.Box.Text : "";
+            var typing = nameField != null && !nameField.IsDisposed && nameField.Box.Focused;
+            Ui.Clear(this);
+            undoBar = null;
+            scroller = new Scroller(colors) { Tag = Tab };
+            var content = scroller.Content;
+            if (Tab == 0) Calculation(content, typed);
+            else if (Tab == 1) HistoryList(content);
+            else Settings(content);
+
+            var tabs = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top, Height = Ui.S(58), BackColor = colors.Card,
+                Padding = new Padding(Ui.S(12), Ui.S(8), 0, 0),
+            };
+            var names = new[] { "Расчёт", "История", update == null ? "Настройки" : "Настройки •" };
+            for (var i = 0; i < names.Length; i++)
+            {
+                var tab = i;
+                tabs.Controls.Add(new Btn(colors, names[i], Look.Plain, () => Later(() => Tab = tab)) { Selected = Tab == i });
+            }
+            Controls.Add(scroller);
+            Controls.Add(tabs);
+            ResumeLayout(true);
+            scroller.Arrange();
+            scroller.AutoScrollPosition = new Point(0, scrolled);
+            if (typing) nameField.Box.Focus();
+        }
+
+        Stack Card()
+        {
+            return new Stack { Fill = colors.Card, Padding = new Padding(Ui.S(18)) };
+        }
+
+        Text Heading(string text) { return new Text(text, Ui.Heading, colors.Text); }
+        Text Body(string text) { return new Text(text, Ui.Body, colors.Text); }
+        Text Muted(string text) { return new Text(text, Ui.Body, colors.Muted); }
+
+        Line Amount(string label, int value, Font font)
+        {
+            var sum = Calc.Format(value);
+            var width = TextRenderer.MeasureText(sum, font).Width + Ui.S(8);
+            var right = new Label
+            {
+                Text = sum, Font = font, ForeColor = colors.Text, AutoSize = false,
+                TextAlign = ContentAlignment.TopRight, Size = new Size(width, TextRenderer.MeasureText(sum, font).Height + Ui.S(2)),
+            };
+            return new Line(new Text(label, font, colors.Text), right);
+        }
+
+        Wrap Buttons(params Btn[] buttons)
+        {
+            return new Wrap(buttons);
+        }
+
+        void Say(string text)
+        {
+            MessageBox.Show(this, text, "Кто кому должен", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        // ---- Расчёт ----
+
+        void Calculation(Stack content, string typed)
+        {
+            var people = Meeting.People;
+            var venues = Meeting.Venues;
+            if (!Meeting.IsEmpty)
+                content.Add(new Line(Heading(Meeting.Name),
+                    new Btn(colors, "Переименовать", Look.Plain, Rename),
+                    new Btn(colors, "Новый расчёт", Look.Plain, () => Later(() => store.Show(Meeting.Create())))));
+
+            var card = Card();
+            nameField = new Field(colors, "Имя", typed);
+            nameField.Box.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.SuppressKeyPress = true;
+                AddPerson();
+            };
+            card.Add(Heading("Участники"),
+                new Line(nameField, new Btn(colors, "Добавить", Look.Filled, AddPerson)));
+            if (people.Count > 0)
+                card.Add(new Wrap(people.Select(p => (Control)new Pair(
+                    new Btn(colors, p.Value, Look.Chip, () => RenamePerson(p.Key)) { AccessibleName = "Переименовать " + p.Value },
+                    new Btn(colors, "×", Look.Plain, () => RemovePerson(p.Key))
+                    {
+                        AccessibleName = "Убрать " + p.Value, Size = new Size(Ui.S(30), Ui.S(34)),
+                    }))), Muted("Нажмите на имя, чтобы изменить его."));
+            content.Add(card, Heading("Заведения"));
+
+            foreach (var v in venues)
+            {
+                var venue = v;
+                var open = new Btn(colors, v.Name + ": " + Calc.Format(v.Total), Look.Card, () => OpenVenue(venue, null))
+                {
+                    Sub = "Платил(а): " + people[v.Payer], Height = Ui.S(64),
+                };
+                var delete = new Btn(colors, "Удалить", Look.Plain, () => DeleteVenue(venue));
+                content.Add(new Line(open, delete));
+            }
+            var add = new Btn(colors, people.Count < 2 ? "Добавьте хотя бы двух участников" : "Добавить заведение",
+                Look.Filled, () => OpenVenue(null, null)) { Enabled = people.Count >= 2 };
+            content.Add(add);
+            if (people.Count >= 2)
+                content.Add(new Btn(colors, "Загрузить чек из файла", Look.Outlined, LoadReceipt),
+                    Muted("JSON или HTML из приложения «Проверка чеков»"));
+            if (venues.Count == 0) return;
+
+            content.Add(Heading("Итог"));
+            var total = Card();
+            var transfers = Calc.SettleDirect(venues);
+            if (transfers.Count == 0) total.Add(Body("Переводы не нужны"));
+            foreach (var t in transfers)
+                total.Add(Amount(people[t.From] + " → " + people[t.To], t.Amount, Ui.Medium));
+            total.Add(new Panel { Height = Ui.S(1), BackColor = colors.Line }, Heading("Кто сколько потратил"));
+            foreach (var p in people)
+            {
+                var paid = venues.Where(v => v.Payer == p.Key).Sum(v => v.Total);
+                var share = venues.Sum(v =>
+                {
+                    int value;
+                    Calc.Shares(v).TryGetValue(p.Key, out value);
+                    return value;
+                });
+                total.Add(new Text(p.Value, Ui.Medium, colors.Text),
+                    Muted("Заплатил(а) по чекам: " + Calc.Format(paid) + "\nПотратил(а) на себя: " + Calc.Format(share)));
+            }
+            content.Add(total, Heading("Сводка по позициям"));
+
+            foreach (var v in venues)
+            {
+                var block = Card();
+                block.Add(new Text(v.Name + " · платил(а) " + people[v.Payer], Ui.Medium, colors.Text));
+                if (v.Mode == SplitMode.equal)
+                    block.Add(Amount("Чек поровну", v.Total, Ui.Body), Muted(ShareList(Calc.Shares(v))));
+                else
+                {
+                    var parts = Calc.ItemShares(v);
+                    for (var i = 0; i < v.Items.Count; i++)
+                        block.Add(Amount(v.Items[i].Name, v.Items[i].Price, Ui.Body), Muted(ShareList(parts[i])));
+                }
+                content.Add(block);
+            }
+        }
+
+        string ShareList(SortedDictionary<int, int> shares)
+        {
+            return string.Join(", ", shares.Select(e => Meeting.People[e.Key] + " " + Calc.Format(e.Value)));
+        }
+
+        string AskName(string title, string initial)
+        {
+            using (var dialog = new NameDialog(colors, title, initial))
+                return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Value.Trim() : null;
+        }
+
+        void Rename()
+        {
+            var title = AskName("Название расчёта", Meeting.Title);
+            if (title != null) Change(() => Meeting.Title = Calc.Capitalize(title));
+        }
+
+        bool IsTaken(string name, int except = -1)
+        {
+            return Meeting.People.Any(p => p.Key != except && string.Equals(p.Value, name, StringComparison.CurrentCultureIgnoreCase));
+        }
+
+        void AddPerson()
+        {
+            var name = Calc.Capitalize(nameField.Box.Text.Trim());
+            if (name.Length == 0) return;
+            if (IsTaken(name)) { Say("Участник с таким именем уже есть"); return; }
+            nameField.Box.Text = "";
+            Change(() => Meeting.People[Meeting.NextId++] = name);
+        }
+
+        void RenamePerson(int id)
+        {
+            var name = Calc.Capitalize(AskName("Имя участника", Meeting.People[id]) ?? "");
+            if (name.Length == 0) return;
+            if (IsTaken(name, id)) { Say("Участник с таким именем уже есть"); return; }
+            Change(() => Meeting.People[id] = name);
+        }
+
+        void RemovePerson(int id)
+        {
+            var used = Meeting.Venues.Any(v => v.Payer == id
+                || (v.Mode == SplitMode.equal && v.Present.Contains(id))
+                || (v.Mode == SplitMode.items && v.Items.Any(i => i.Eaters.Contains(id))));
+            if (used) { Say("Сначала уберите этого человека из заведений"); return; }
+            Change(() =>
+            {
+                Meeting.People.Remove(id);
+                foreach (var v in Meeting.Venues)
+                {
+                    v.Present.Remove(id);
+                    foreach (var item in v.Items) item.Eaters.Remove(id);
+                }
+            });
+        }
+
+        Venue NewVenue(string name)
+        {
+            var venue = new Venue(name, Meeting.People.Keys.First());
+            venue.Present.UnionWith(Meeting.People.Keys);
+            return venue;
+        }
+
+        /// Изменение заведения existing, добавление нового или чека receipt.
+        void OpenVenue(Venue existing, Receipt receipt)
+        {
+            var edited = existing ?? NewVenue(receipt != null ? receipt.Place : "Заведение " + (Meeting.Venues.Count + 1));
+            if (receipt != null)
+            {
+                edited.Mode = SplitMode.items;
+                edited.Items = receipt.Items;
+            }
+            using (var dialog = new VenueDialog(colors, Meeting.People, edited, receipt != null,
+                receipt == null ? 0 : receipt.Excess))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                var result = dialog.Result;
+                if (existing == null) Meeting.Venues.Add(result);
+                else Meeting.Venues[Meeting.Venues.IndexOf(existing)] = result;
+                store.Changed();
+                Later(() => { });
+            }
+        }
+
+        void LoadReceipt()
+        {
+            using (var picker = new OpenFileDialog { Filter = "Чек (JSON, HTML)|*.json;*.html;*.htm|Все файлы|*.*" })
+            {
+                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                List<Receipt> receipts;
+                try
+                {
+                    if (new FileInfo(picker.FileName).Length > 5 * 1000 * 1000)
+                        throw new ReceiptError("Файл слишком большой для чека");
+                    receipts = Receipt.Parse(File.ReadAllText(picker.FileName, Encoding.UTF8));
+                }
+                catch (ReceiptError e) { Say(e.Message); return; }
+                catch (Exception) { Say("Не удалось открыть файл"); return; }
+                foreach (var receipt in receipts) OpenVenue(null, receipt);
+            }
+        }
+
+        void DeleteVenue(Venue venue)
+        {
+            var from = Meeting;
+            var index = from.Venues.IndexOf(venue);
+            Later(() =>
+            {
+                from.Venues.Remove(venue);
+                store.Changed(from);
+                BeginInvoke((Action)(() => ShowUndo(from, index, venue)));
+            });
+        }
+
+        void ShowUndo(Meeting from, int index, Venue venue)
+        {
+            HideUndo();
+            var bar = new Panel { Dock = DockStyle.Bottom, Height = Ui.S(54), BackColor = colors.Field };
+            var button = new Btn(colors, "Отменить", Look.Plain, () => Later(() => store.RestoreVenue(from, index, venue)))
+            {
+                Dock = DockStyle.Right,
+            };
+            var label = new Label
+            {
+                Text = "«" + venue.Name + "» удалено", Dock = DockStyle.Fill, ForeColor = colors.Text,
+                TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(Ui.S(16), 0, 0, 0), UseMnemonic = false,
+            };
+            bar.Controls.Add(label);
+            bar.Controls.Add(button);
+            Controls.Add(bar);
+            bar.SendToBack();
+            undoBar = bar;
+            scroller.Arrange();
+            undoTimer.Start();
+        }
+
+        void HideUndo()
+        {
+            undoTimer.Stop();
+            if (undoBar == null) return;
+            Controls.Remove(undoBar);
+            undoBar.Dispose();
+            undoBar = null;
+        }
+
+        // ---- История ----
+
+        void HistoryList(Stack content)
+        {
+            content.Add(Heading("История"));
+            if (store.History.Count == 0) content.Add(Muted("Здесь появятся ваши расчёты"));
+            foreach (var m in store.History)
+            {
+                var meeting = m;
+                var open = new Btn(colors, m.Name, Look.Card, () => Later(() =>
+                {
+                    store.Show(meeting);
+                    Tab = 0;
+                }))
+                {
+                    Sub = m.Date + " · сумма " + Calc.Format(m.Total) + "\n" + string.Join(", ", m.People.Values),
+                    Height = Ui.S(80),
+                };
+                var delete = new Btn(colors, "Удалить", Look.Plain, () =>
+                {
+                    if (MessageBox.Show(this, "«" + meeting.Name + "» нельзя будет восстановить.", "Удалить расчёт?",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                        Later(() => store.Delete(meeting));
+                });
+                content.Add(new Line(open, delete));
+            }
+        }
+
+        // ---- Настройки ----
+
+        void Settings(Stack content)
+        {
+            content.Add(Heading("Настройки"));
+            if (store.Backup != null)
+            {
+                var broken = Card();
+                broken.Add(Body("Часть истории не прочиталась"),
+                    Buttons(new Btn(colors, "Скопировать резервную копию", Look.Outlined, () =>
+                    {
+                        Clipboard.SetText(store.Backup);
+                        Say("Копия в буфере обмена");
+                    })));
+                content.Add(broken);
+            }
+            var theme = Card();
+            var modes = new[] { "Система", "Светлая", "Тёмная" };
+            theme.Add(Heading("Тема"), new Wrap(modes.Select((title, i) =>
+                (Control)new Btn(colors, title, Look.Chip, () => Later(() => store.SetTheme((ThemeMode)i)))
+                {
+                    Selected = (int)store.Theme == i,
+                })));
+            var card = Card();
+            card.Add(Heading("Обновление"), Body("Установлена сборка " + UpdateInfo.Current));
+            if (status.Length > 0) card.Add(Body(status));
+            var button = update == null
+                ? new Btn(colors, "Проверить обновления", Look.Filled, CheckUpdate) { Enabled = !busy }
+                : new Btn(colors, "Скачать обновление", Look.Filled, () => Process.Start(update.Url));
+            card.Add(Buttons(button));
+            content.Add(theme, card);
+        }
+
+        async void CheckUpdate()
+        {
+            Later(() =>
+            {
+                busy = true;
+                status = "Проверяю…";
+            });
+            try
+            {
+                update = await UpdateInfo.Check();
+                status = update == null ? "У вас последняя версия" : "Доступна сборка " + update.Build;
+            }
+            catch (ApplicationException e) { status = e.Message; }
+            catch (Exception) { status = "Не удалось проверить обновления"; }
+            busy = false;
+            if (!IsDisposed) Later(() => { });
+        }
+    }
+}

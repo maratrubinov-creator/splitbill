@@ -1,0 +1,134 @@
+// Проверки логики: расчёты, чеки, сохранение и перенос истории. Данные выдуманные.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Web.Script.Serialization;
+
+namespace SplitBill
+{
+    static class Tests
+    {
+        static int failed;
+
+        static void Check(bool ok, string name)
+        {
+            Console.WriteLine((ok ? "ok    " : "FAIL  ") + name);
+            if (!ok) failed++;
+        }
+
+        static string Show(Receipt r)
+        {
+            return string.Join("; ", r.Items.Select(i => i.Name + "=" + i.Price));
+        }
+
+        static bool Rejected(string text)
+        {
+            try { Receipt.Parse(text); return false; }
+            catch (ReceiptError) { return true; }
+        }
+
+        static string Json(int total, int operation = 1)
+        {
+            return "[{\"ticket\":{\"document\":{\"receipt\":{\"retailPlace\":\"Бар «Пример»\",\"operationType\":" + operation
+                + ",\"totalSum\":" + total + ",\"items\":["
+                + "{\"name\":\"Пальчики\",\"price\":57200,\"quantity\":2,\"sum\":114400},"
+                + "{\"name\":\"Яблоко 0,5\",\"price\":126200,\"quantity\":0.5,\"sum\":63100},"
+                + "{\"name\":\"морс\",\"price\":30000,\"quantity\":1,\"sum\":30000}]}}}}]";
+        }
+
+        const string Page = @"<html><body><table><caption><ul><li>КАССОВЫЙ ЧЕК</li><li><b>Приход</b></li></ul></caption>
+<thead><tr><th>№</th><th>Название</th></tr></thead><tbody>
+<tr>
+  <td>1</td>
+  <td><span> Пальчики </span></td>
+  <td class=""summ"">572.00</td><td>2.0</td><td class=""summ"">1,144.00</td>
+</tr>
+<tr><td colspan=""2"">НДС не облагается</td></tr>
+<tr><td>2</td><td><span>Яблоко 0,5</span></td>
+  <td class=""summ"">1,262.00</td><td>0.5</td><td class=""summ"">631.00</td></tr>
+<tr><td colspan=""2""><h1>ИТОГО:</h1></td><td colspan=""3"" class=""summ""><h1>1,775.00</h1></td></tr>
+<tr><td colspan=""5"">Пользователь: ООО &quot;Пример&quot;</td><tr>
+<tr><td colspan=""5"">Место расчета: Бар «Пример»</td><tr>
+<tr><th colspan=""5""</th><div></div></tr>
+</tbody></table></body></html>";
+
+        static Meeting Sample()
+        {
+            var m = new Meeting { Id = "1", Created = new DateTime(2026, 12, 14), NextId = 2 };
+            m.People[0] = "Аня";
+            m.People[1] = "Борис";
+            var bar = new Venue("Бар", 0) { Mode = SplitMode.items };
+            bar.Items.Add(new Item("Сидр", 500, new[] { 1 }));
+            m.Venues.Add(bar);
+            return m;
+        }
+
+        static int Main()
+        {
+            Check(Calc.Split(10000, new[] { 0, 1, 2 }).Values.Sum() == 10000, "копейки не теряются");
+
+            var even = new Venue("Бар", 0) { Mode = SplitMode.items };
+            even.Items.Add(new Item("а", 100, new[] { 0, 1, 2 }));
+            even.Items.Add(new Item("б", 100, new[] { 0, 1, 2 }));
+            Check(string.Join(",", Calc.Shares(even).Values) == "67,67,66", "лишние копейки достаются разным людям");
+
+            var first = new Venue("1", 0) { Mode = SplitMode.items };
+            first.Items.Add(new Item("Сидр", 50000, new[] { 1 }));
+            first.Items.Add(new Item("Сидр", 60000, new[] { 2 }));
+            first.Items.Add(new Item("Сидр", 100000, new[] { 0 }));
+            var second = new Venue("2", 2) { Amount = 150000 };
+            second.Present.UnionWith(new[] { 0, 1, 2 });
+            var result = string.Join(" ", Calc.SettleDirect(new[] { first, second })
+                .Select(t => t.From + ">" + t.To + ":" + t.Amount));
+            Check(result == "1>0:50000 1>2:50000 2>0:10000", "прямые долги");
+
+            Check(Calc.ParseAmount("1 500,5") == 150050 && Calc.ParseAmount("abc") == null
+                && Calc.ParseAmount("-1") == null && Calc.Format(150050) == "1500,50", "разбор сумм");
+
+            var r = Receipt.Parse(Json(207500)).Single();
+            Check(r.Place == "Бар «Пример»" && r.Excess == 0
+                && Show(r) == "Пальчики × 2=114400; Яблоко 0,5=63100; Морс=30000", "чек из JSON");
+            var h = Receipt.Parse(Page).Single();
+            Check(h.Place == "Бар «Пример»" && h.Excess == 0
+                && Show(h) == "Пальчики × 2=114400; Яблоко 0,5=63100", "чек из HTML");
+            Check(Receipt.Parse(Json(217500)).Single().Items.Last().Price == 10000
+                && Receipt.Parse(Json(200000)).Single().Excess == 7500, "расхождение с итогом чека");
+            Check(new[] { "привет", "{", "[]", "<html></html>", Json(207500, 2) }.All(Rejected), "не чек и возврат отклоняются");
+
+            var dir = Path.Combine(Path.GetTempPath(), "splitbill-test-" + Guid.NewGuid());
+            try
+            {
+                var json = new JavaScriptSerializer();
+                var old = Path.Combine(dir, "io.github.maratrubinovcreator", "splitbill");
+                Directory.CreateDirectory(old);
+                File.WriteAllText(Path.Combine(old, "shared_preferences.json"), json.Serialize(new Dictionary<string, object>
+                {
+                    {"flutter.history", json.Serialize(new object[] { Sample().ToJson(), new Dictionary<string, object> { {"id", "x"} } })},
+                    {"flutter.current", "1"},
+                    {"flutter.theme", "dark"},
+                }));
+                var store = Store.Open(dir);
+                Check(store.History.Count == 1 && store.Current.People[1] == "Борис" && store.Theme == ThemeMode.dark,
+                    "история прежней версии переносится");
+                Check(store.Backup != null, "повреждённый расчёт не прячет остальные");
+
+                store.Current.Title = "Пятница";
+                store.Changed();
+                var again = Store.Open(dir);
+                Check(again.Current.Title == "Пятница" && again.Current.Total == 500 && again.Backup != null,
+                    "история сохраняется и читается");
+
+                var venue = again.Current.Venues[0];
+                again.Current.Venues.Clear();
+                again.RestoreVenue(again.Current, 0, venue);
+                Check(again.Current.Venues.Count == 1, "удалённое заведение возвращается");
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+            return failed == 0 ? 0 : 1;
+        }
+    }
+}
