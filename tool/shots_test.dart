@@ -3,13 +3,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:splitbill/calc.dart';
 import 'package:splitbill/main.dart';
 import 'package:splitbill/meeting.dart';
+import 'package:splitbill/receipt_file.dart';
 import 'package:splitbill/store.dart';
 
 Future<void> loadFonts() async {
@@ -87,6 +88,23 @@ void main() {
       tester.view.resetViewInsets();
       await tap(find.text('Отмена'));
       await tap(find.byType(BackButton));
+
+      pickReceiptFile = () async => jsonEncode({
+            'retailPlace': 'Ресторан «Пример»',
+            'totalSum': 241300,
+            'items': [
+              {'name': 'Куриные пальчики', 'quantity': 2, 'sum': 114400},
+              {'name': 'Лимонад малина и мята 0,5', 'quantity': 1, 'sum': 63800},
+              {'name': 'Яблоко в карамели 0,5', 'quantity': 0.5, 'sum': 63100},
+            ],
+          });
+      await tester.drag(find.byType(ListView), const Offset(0, -250));
+      await tester.pumpAndSettle();
+      await shot('7-receipt-button');
+      await tap(find.text('Загрузить чек из файла'));
+      await shot('8-receipt');
+      await tap(find.byType(BackButton));
+      await tap(find.text('Выйти'));
 
       await tap(find.text('История'));
       await shot('5-history');

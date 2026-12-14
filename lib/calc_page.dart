@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'calc.dart';
 import 'main.dart';
 import 'meeting.dart';
+import 'receipt.dart';
+import 'receipt_file.dart';
 import 'store.dart';
 import 'venue_page.dart';
 
@@ -112,22 +114,60 @@ class _CalcPageState extends State<CalcPage> {
     });
   }
 
-  Future<void> openVenue([Venue? venue]) async {
-    final edited = venue ??
-        (Venue(name: 'Заведение ${venues.length + 1}', payer: people.keys.first)
-          ..present = people.keys.toSet());
+  Venue newVenue(String name) =>
+      Venue(name: name, payer: people.keys.first)
+        ..present = people.keys.toSet();
+
+  /// Экран заведения: изменение [existing], добавление нового или чека [receipt].
+  Future<void> openVenue({Venue? existing, Receipt? receipt}) async {
+    var edited =
+        existing ?? newVenue(receipt?.place ?? 'Заведение ${venues.length + 1}');
+    if (receipt != null) {
+      edited
+        ..mode = SplitMode.items
+        ..items = [
+          for (final i in receipt.items)
+            Item(name: i.name, price: i.price, eaters: {}),
+        ];
+    }
     final saved = await Navigator.push<Venue>(
       context,
-      MaterialPageRoute(builder: (_) => VenuePage(people: people, venue: edited)),
+      MaterialPageRoute(
+        builder: (_) => VenuePage(
+          people: people,
+          venue: edited,
+          imported: receipt != null,
+          excess: receipt?.excess ?? 0,
+        ),
+      ),
     );
     if (saved == null || !mounted) return;
     update(() {
-      if (venue == null) {
+      if (existing == null) {
         venues.add(saved);
       } else {
-        venues[venues.indexOf(venue)] = saved;
+        venues[venues.indexOf(existing)] = saved;
       }
     });
+  }
+
+  Future<void> loadReceipt() async {
+    final List<Receipt> receipts;
+    try {
+      final text = await pickReceiptFile();
+      if (text == null || !mounted) return;
+      receipts = parseReceipts(text);
+    } on ReceiptError catch (e) {
+      if (mounted) say(e.message);
+      return;
+    } catch (_) {
+      if (mounted) say('Не удалось открыть файл');
+      return;
+    }
+    for (final receipt in receipts) {
+      if (!mounted) return;
+      await openVenue(receipt: receipt);
+    }
   }
 
   String shareList(Map<int, int> shares) => shares.entries
@@ -237,7 +277,7 @@ class _CalcPageState extends State<CalcPage> {
                 contentPadding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
                 title: Text('${v.name}: ${formatAmount(v.total)}'),
                 subtitle: Text('Платил(а): ${people[v.payer]}'),
-                onTap: () => openVenue(v),
+                onTap: () => openVenue(existing: v),
                 trailing: IconButton(
                   tooltip: 'Удалить заведение',
                   icon: const Icon(Icons.delete_outline),
@@ -251,6 +291,17 @@ class _CalcPageState extends State<CalcPage> {
                 ? 'Добавьте хотя бы двух участников'
                 : 'Добавить заведение'),
           ),
+          if (people.length >= 2) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: loadReceipt,
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Загрузить чек из файла'),
+            ),
+            const SizedBox(height: 8),
+            Text('JSON или HTML из приложения «Проверка чеков»',
+                textAlign: TextAlign.center, style: muted),
+          ],
           if (venues.isNotEmpty) ...[
             const SizedBox(height: 12),
             heading('Итог'),

@@ -1,11 +1,23 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'calc.dart';
 
 class VenuePage extends StatefulWidget {
-  const VenuePage({super.key, required this.people, required this.venue});
+  const VenuePage({
+    super.key,
+    required this.people,
+    required this.venue,
+    this.imported = false,
+    this.excess = 0,
+  });
+
+  /// Заведение заполнено из чека и ещё не сохранено.
+  final bool imported;
+
+  /// На сколько сумма позиций чека больше его итога.
+  final int excess;
 
   final Map<int, String> people;
   final Venue venue;
@@ -61,7 +73,9 @@ class _VenuePageState extends State<VenuePage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Выйти без сохранения?'),
-        content: const Text('Изменения в этом заведении пропадут.'),
+        content: Text(widget.imported
+            ? 'Чек не будет добавлен в расчёт.'
+            : 'Изменения в этом заведении пропадут.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -119,6 +133,18 @@ class _VenuePageState extends State<VenuePage> {
     ]);
   }
 
+  bool get allMarked =>
+      items.every((i) => i.eaters.length == widget.people.length);
+
+  void toggleAll() {
+    final mark = !allMarked;
+    setState(() {
+      for (final i in items) {
+        i.eaters = mark ? widget.people.keys.toSet() : <int>{};
+      }
+    });
+  }
+
   Future<void> addItem() async {
     final item = await showDialog<Item>(
       context: context,
@@ -140,7 +166,7 @@ class _VenuePageState extends State<VenuePage> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: snapshot() == initial,
+      canPop: !widget.imported && snapshot() == initial,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) confirmLeave();
       },
@@ -192,6 +218,29 @@ class _VenuePageState extends State<VenuePage> {
               const Text('Кто присутствовал'),
               chips(present),
             ] else ...[
+            if (items.isNotEmpty) ...[
+              Text(
+                'Всего по позициям: '
+                '${formatAmount(items.fold(0, (s, i) => s + i.price))}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (widget.excess > 0)
+                Text(
+                  'Это на ${formatAmount(widget.excess)} больше итога чека, '
+                  'проверьте цены.',
+                  style:
+                      TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: toggleAll,
+                  child: Text(allMarked
+                      ? 'Снять все отметки'
+                      : 'Отметить всех во всех позициях'),
+                ),
+              ),
+            ],
             for (final item in items)
               Card(
                 child: Padding(
