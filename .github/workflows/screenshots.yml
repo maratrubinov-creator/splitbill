@@ -1,0 +1,28 @@
+name: screenshots
+
+on:
+  push:
+    branches: [ui]
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter test
+      - run: flutter test --update-goldens tool/shots_test.dart
+      - name: Сохранить снимки в ветку screenshots
+        run: |
+          cd tool/shots
+          git init -q -b screenshots
+          git config user.name ci
+          git config user.email ci@users.noreply.github.com
+          git add .
+          git commit -qm "Снимки ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screenshots

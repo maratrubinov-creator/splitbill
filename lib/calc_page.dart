@@ -95,13 +95,6 @@ class _CalcPageState extends State<CalcPage> {
       .map((e) => '${people[e.key]} ${formatAmount(e.value)}')
       .join(', ');
 
-  Widget summaryLine(String title, int price, Map<int, int> shares) =>
-      ListTile(
-        dense: true,
-        title: Text('$title: ${formatAmount(price)}'),
-        subtitle: Text(shareList(shares)),
-      );
-
   int paidBy(int id) => venues
       .where((v) => v.payer == id)
       .fold(0, (sum, v) => sum + v.total);
@@ -109,10 +102,40 @@ class _CalcPageState extends State<CalcPage> {
   int shareOf(int id) =>
       venues.fold(0, (sum, v) => sum + (shares(v)[id] ?? 0));
 
+  Widget section(List<Widget> children) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      );
+
+  Widget heading(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 4, 12),
+        child: Text(text, style: Theme.of(context).textTheme.titleLarge),
+      );
+
+  /// Строка «подпись — сумма».
+  Widget amountRow(String label, int value, TextStyle? style) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(label, style: style)),
+            const SizedBox(width: 12),
+            Text(formatAmount(value), style: style),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final transfers = settleDirect(venues);
     final titles = Theme.of(context).textTheme;
+    final muted = titles.bodyMedium
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
 
     return Scaffold(
       appBar: AppBar(
@@ -133,9 +156,11 @@ class _CalcPageState extends State<CalcPage> {
         ],
       ),
       body: ListView(
-          padding: pagePadding(context),
-          children: [
+        padding: pagePadding(context),
+        children: [
+          section([
             Text('Участники', style: titles.titleLarge),
+            const SizedBox(height: 16),
             Row(children: [
               Expanded(
                 child: TextField(
@@ -145,65 +170,85 @@ class _CalcPageState extends State<CalcPage> {
                   onSubmitted: (_) => addPerson(),
                 ),
               ),
-              IconButton(onPressed: addPerson, icon: const Icon(Icons.add)),
+              const SizedBox(width: 12),
+              IconButton.filledTonal(
+                tooltip: 'Добавить участника',
+                onPressed: addPerson,
+                icon: const Icon(Icons.add),
+              ),
             ]),
-            Wrap(spacing: 8, children: [
-              for (final p in people.entries)
-                InputChip(
-                  label: Text(p.value),
-                  onDeleted: () => removePerson(p.key),
-                ),
-            ]),
-            const SizedBox(height: 24),
-            Text('Заведения', style: titles.titleLarge),
-            for (final v in venues)
-              ListTile(
+            if (people.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final p in people.entries)
+                  InputChip(
+                    label: Text(p.value),
+                    onDeleted: () => removePerson(p.key),
+                  ),
+              ]),
+            ],
+          ]),
+          heading('Заведения'),
+          for (final v in venues)
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                contentPadding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
                 title: Text('${v.name}: ${formatAmount(v.total)}'),
                 subtitle: Text('Платил(а): ${people[v.payer]}'),
                 onTap: () => openVenue(v),
                 trailing: IconButton(
-                  icon: const Icon(Icons.delete),
+                  tooltip: 'Удалить заведение',
+                  icon: const Icon(Icons.delete_outline),
                   onPressed: () => update(() => venues.remove(v)),
                 ),
               ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: people.length < 2 ? null : () => openVenue(),
-              child: Text(people.length < 2
-                  ? 'Добавьте хотя бы двух участников'
-                  : 'Добавить заведение'),
             ),
-            const SizedBox(height: 24),
-            Text('Итог', style: titles.titleLarge),
-            if (venues.isNotEmpty) ...[
-              for (final p in people.entries)
-                Text('${p.value}: заплачено ${formatAmount(paidBy(p.key))}, '
-                    'своя доля ${formatAmount(shareOf(p.key))}'),
-              const SizedBox(height: 8),
-            ],
-            if (transfers.isEmpty) const Text('Переводы не нужны'),
-            for (final t in transfers)
-              ListTile(
-                title: Text('${people[t.from]} → ${people[t.to]}'),
-                trailing: Text(formatAmount(t.amount), style: titles.titleMedium),
-              ),
+          FilledButton(
+            onPressed: people.length < 2 ? null : () => openVenue(),
+            child: Text(people.length < 2
+                ? 'Добавьте хотя бы двух участников'
+                : 'Добавить заведение'),
+          ),
           if (venues.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Text('Сводка по позициям', style: titles.titleLarge),
-            for (final v in venues) ...[
-              const SizedBox(height: 8),
-              Text('${v.name} (платил(а) ${people[v.payer]})',
-                  style: titles.titleMedium),
-              if (v.mode == SplitMode.equal)
-                summaryLine('Чек поровну', v.total, shares(v))
-              else
-                for (final item in v.items)
-                  summaryLine(item.name, item.price,
-                      split(item.price, item.eaters)),
-            ],
+            const SizedBox(height: 12),
+            heading('Итог'),
+            section([
+              if (transfers.isEmpty) const Text('Переводы не нужны'),
+              for (final t in transfers)
+                amountRow('${people[t.from]} → ${people[t.to]}', t.amount,
+                    titles.titleMedium),
+              const Divider(height: 32),
+              for (final p in people.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    '${p.value}: заплачено ${formatAmount(paidBy(p.key))}, '
+                    'своя доля ${formatAmount(shareOf(p.key))}',
+                    style: muted,
+                  ),
+                ),
+            ]),
+            heading('Сводка по позициям'),
+            for (final v in venues)
+              section([
+                Text('${v.name} · платил(а) ${people[v.payer]}',
+                    style: titles.titleMedium),
+                const SizedBox(height: 8),
+                if (v.mode == SplitMode.equal) ...[
+                  amountRow('Чек поровну', v.total, titles.bodyLarge),
+                  Text(shareList(shares(v)), style: muted),
+                ] else
+                  for (final item in v.items) ...[
+                    amountRow(item.name, item.price, titles.bodyLarge),
+                    Text(shareList(split(item.price, item.eaters)),
+                        style: muted),
+                    const SizedBox(height: 4),
+                  ],
+              ]),
           ],
-          ],
-        ),
+        ],
+      ),
     );
   }
 }

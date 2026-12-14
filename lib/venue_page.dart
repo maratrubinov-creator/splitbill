@@ -70,7 +70,7 @@ class _VenuePageState extends State<VenuePage> {
   }
 
   Widget chips(Set<int> selected) {
-    return Wrap(spacing: 8, children: [
+    return Wrap(spacing: 8, runSpacing: 8, children: [
       for (final p in widget.people.entries)
         FilterChip(
           label: Text(p.value),
@@ -90,6 +90,15 @@ class _VenuePageState extends State<VenuePage> {
     setState(() => items.add(item));
   }
 
+  Future<void> editItem(Item current) async {
+    final item = await showDialog<Item>(
+      context: context,
+      builder: (_) => ItemDialog(initial: current),
+    );
+    if (item == null || !mounted) return;
+    setState(() => items[items.indexOf(current)] = item);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -104,16 +113,21 @@ class _VenuePageState extends State<VenuePage> {
               decoration: const InputDecoration(labelText: 'Название'),
             ),
             const SizedBox(height: 16),
-            const Text('Кто платил по чеку'),
-            DropdownButton<int>(
-              isExpanded: true,
-              value: payer,
-              items: [
-                for (final p in widget.people.entries)
-                  DropdownMenuItem(value: p.key, child: Text(p.value)),
-              ],
-              onChanged: (id) => setState(() => payer = id!),
+            InputDecorator(
+            decoration: const InputDecoration(labelText: 'Кто платил по чеку'),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                isExpanded: true,
+                isDense: true,
+                value: payer,
+                items: [
+                  for (final p in widget.people.entries)
+                    DropdownMenuItem(value: p.key, child: Text(p.value)),
+                ],
+                onChanged: (id) => setState(() => payer = id!),
+              ),
             ),
+          ),
             const SizedBox(height: 16),
             SegmentedButton<SplitMode>(
               segments: const [
@@ -135,28 +149,43 @@ class _VenuePageState extends State<VenuePage> {
               const Text('Кто присутствовал'),
               chips(present),
             ] else ...[
-              for (final item in items)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Expanded(
-                            child: Text(
-                                '${item.name}: ${formatAmount(item.price)}'),
+            for (final item in items)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 8, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => editItem(item),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                '${item.name}: ${formatAmount(item.price)}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.delete),
-                            onPressed: () => setState(() => items.remove(item)),
-                          ),
-                        ]),
-                        chips(item.eaters),
-                      ],
-                    ),
+                        ),
+                        IconButton(
+                          tooltip: 'Изменить позицию',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () => editItem(item),
+                        ),
+                        IconButton(
+                          tooltip: 'Удалить позицию',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => setState(() => items.remove(item)),
+                        ),
+                      ]),
+                      const SizedBox(height: 4),
+                      chips(item.eaters),
+                    ],
                   ),
                 ),
+              ),
               OutlinedButton(
                   onPressed: addItem, child: const Text('Добавить позицию')),
             ],
@@ -170,15 +199,21 @@ class _VenuePageState extends State<VenuePage> {
 }
 
 class ItemDialog extends StatefulWidget {
-  const ItemDialog({super.key});
+  const ItemDialog({super.key, this.initial});
+
+  /// Позиция для изменения; null, если добавляется новая.
+  final Item? initial;
 
   @override
   State<ItemDialog> createState() => _ItemDialogState();
 }
 
 class _ItemDialogState extends State<ItemDialog> {
-  final name = TextEditingController();
-  final price = TextEditingController();
+  late final name = TextEditingController(text: widget.initial?.name);
+  late final price = TextEditingController(
+      text: widget.initial == null
+          ? ''
+          : formatAmount(widget.initial!.price));
   String? error;
 
   @override
@@ -200,13 +235,14 @@ class _ItemDialogState extends State<ItemDialog> {
       Item(
           name: title.isEmpty ? 'Позиция' : title,
           price: value,
-          eaters: <int>{}),
+          eaters: {...?widget.initial?.eaters}),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Позиция чека'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(
@@ -215,6 +251,7 @@ class _ItemDialogState extends State<ItemDialog> {
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(labelText: 'Название'),
         ),
+        const SizedBox(height: 16),
         TextField(
           controller: price,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -226,7 +263,9 @@ class _ItemDialogState extends State<ItemDialog> {
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Отмена')),
-        TextButton(onPressed: submit, child: const Text('Добавить')),
+        TextButton(
+            onPressed: submit,
+            child: Text(widget.initial == null ? 'Добавить' : 'Сохранить')),
       ],
     );
   }

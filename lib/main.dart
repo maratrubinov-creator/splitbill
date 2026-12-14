@@ -31,10 +31,14 @@ ThemeData buildTheme(Color seed, Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(20),
+      border: UnderlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
         borderSide: BorderSide.none,
       ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
