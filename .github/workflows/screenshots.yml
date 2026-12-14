@@ -16,6 +16,7 @@ jobs:
         with:
           channel: stable
       - run: flutter test
+      - run: pip install fonttools && python3 tool/add_arrow.py
       - run: flutter test --update-goldens tool/shots_test.dart
       - name: Сохранить снимки в ветку screenshots
         run: |

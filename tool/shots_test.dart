@@ -41,16 +41,16 @@ void main() {
           (_) async => null);
 
       final meeting = Meeting(id: '1', created: DateTime(2026, 12, 14));
-      meeting.people.addAll({0: 'Саша', 1: 'Леша', 2: 'Кирилл', 3: 'Илья'});
+      meeting.people.addAll({0: 'Аня', 1: 'Борис', 2: 'Вера', 3: 'Глеб'});
       meeting.nextId = 4;
       meeting.venues.addAll([
-        Venue(name: 'Заведение 1', payer: 0)
+        Venue(name: 'Бар', payer: 0)
           ..mode = SplitMode.items
           ..items = [
             Item(name: 'Сидр', price: 50000, eaters: {1}),
             Item(name: 'Пицца', price: 90000, eaters: {0, 1, 2}),
           ],
-        Venue(name: 'Заведение 2', payer: 2)
+        Venue(name: 'Кафе', payer: 2)
           ..amount = 150000
           ..present = {0, 1, 2, 3},
       ]);
@@ -77,7 +77,7 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, 2000));
       await tester.pumpAndSettle();
 
-      await tap(find.text('Заведение 1: 1400'));
+      await tap(find.text('Бар: 1400'));
       await shot('3-venue');
       await tap(find.byTooltip('Изменить позицию').first);
       tester.view.viewInsets = const FakeViewPadding(bottom: 800);
