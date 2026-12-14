@@ -63,6 +63,41 @@ Map<int, int> balances(List<Venue> venues) {
   return result;
 }
 
+/// Доли людей в чеке одного заведения.
+Map<int, int> shares(Venue venue) {
+  if (venue.mode == SplitMode.equal) {
+    return split(venue.amount, venue.present);
+  }
+  final result = <int, int>{};
+  for (final item in venue.items) {
+    split(item.price, item.eaters)
+        .forEach((id, v) => result[id] = (result[id] ?? 0) + v);
+  }
+  return result;
+}
+
+/// Прямые долги: каждый должен тому, кто за него платил.
+/// Встречные долги одной пары взаимно вычитаются.
+List<Transfer> settleDirect(List<Venue> venues) {
+  // Ключ: пара (меньший id, больший id). Плюс: первый должен второму.
+  final debts = <(int, int), int>{};
+  for (final venue in venues) {
+    shares(venue).forEach((id, value) {
+      final payer = venue.payer;
+      if (id == payer) return;
+      final key = id < payer ? (id, payer) : (payer, id);
+      debts[key] = (debts[key] ?? 0) + (id < payer ? value : -value);
+    });
+  }
+  return [
+    for (final e in debts.entries)
+      if (e.value > 0)
+        Transfer(e.key.$1, e.key.$2, e.value)
+      else if (e.value < 0)
+        Transfer(e.key.$2, e.key.$1, -e.value),
+  ]..sort((a, b) => a.from != b.from ? a.from - b.from : a.to - b.to);
+}
+
 /// Переводы, закрывающие все долги.
 /// До 16 должников и получателей число переводов минимально.
 List<Transfer> settle(Map<int, int> balance) {

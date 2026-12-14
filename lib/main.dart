@@ -29,6 +29,7 @@ class _HomePageState extends State<HomePage> {
   final List<Venue> venues = [];
   final nameField = TextEditingController();
   int nextId = 0;
+  bool direct = true;
 
   @override
   void dispose() {
@@ -84,62 +85,86 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  int paidBy(int id) => venues
+      .where((v) => v.payer == id)
+      .fold(0, (sum, v) => sum + v.total);
+
+  int shareOf(int id) =>
+      venues.fold(0, (sum, v) => sum + (shares(v)[id] ?? 0));
+
   @override
   Widget build(BuildContext context) {
-    final transfers = settle(balances(venues));
+    final transfers =
+        direct ? settleDirect(venues) : settle(balances(venues));
     final titles = Theme.of(context).textTheme;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Кто кому должен')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text('Участники', style: titles.titleLarge),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: nameField,
-                decoration: const InputDecoration(labelText: 'Имя'),
-                onSubmitted: (_) => addPerson(),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('Участники', style: titles.titleLarge),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: nameField,
+                  decoration: const InputDecoration(labelText: 'Имя'),
+                  onSubmitted: (_) => addPerson(),
+                ),
               ),
-            ),
-            IconButton(onPressed: addPerson, icon: const Icon(Icons.add)),
-          ]),
-          Wrap(spacing: 8, children: [
-            for (final p in people.entries)
-              InputChip(
-                label: Text(p.value),
-                onDeleted: () => removePerson(p.key),
+              IconButton(onPressed: addPerson, icon: const Icon(Icons.add)),
+            ]),
+            Wrap(spacing: 8, children: [
+              for (final p in people.entries)
+                InputChip(
+                  label: Text(p.value),
+                  onDeleted: () => removePerson(p.key),
+                ),
+            ]),
+            const SizedBox(height: 24),
+            Text('Заведения', style: titles.titleLarge),
+            for (final v in venues)
+              ListTile(
+                title: Text('${v.name}: ${formatAmount(v.total)}'),
+                subtitle: Text('Платил(а): ${people[v.payer]}'),
+                onTap: () => openVenue(v),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete),
+                  onPressed: () => setState(() => venues.remove(v)),
+                ),
               ),
-          ]),
-          const SizedBox(height: 24),
-          Text('Заведения', style: titles.titleLarge),
-          for (final v in venues)
-            ListTile(
-              title: Text('${v.name}: ${formatAmount(v.total)}'),
-              subtitle: Text('Платил(а): ${people[v.payer]}'),
-              onTap: () => openVenue(v),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete),
-                onPressed: () => setState(() => venues.remove(v)),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: people.length < 2 ? null : () => openVenue(),
+              child: Text(people.length < 2
+                  ? 'Добавьте хотя бы двух участников'
+                  : 'Добавить заведение'),
+            ),
+            const SizedBox(height: 24),
+            Text('Итог', style: titles.titleLarge),
+            if (venues.isNotEmpty) ...[
+              for (final p in people.entries)
+                Text('${p.value}: заплачено ${formatAmount(paidBy(p.key))}, '
+                    'своя доля ${formatAmount(shareOf(p.key))}'),
+              const SizedBox(height: 12),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('Напрямую')),
+                  ButtonSegment(value: false, label: Text('Меньше переводов')),
+                ],
+                selected: {direct},
+                onSelectionChanged: (s) => setState(() => direct = s.first),
               ),
-            ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: people.length < 2 ? null : () => openVenue(),
-            child: Text(people.length < 2
-                ? 'Добавьте хотя бы двух участников'
-                : 'Добавить заведение'),
-          ),
-          const SizedBox(height: 24),
-          Text('Итог', style: titles.titleLarge),
-          if (transfers.isEmpty) const Text('Переводы не нужны'),
-          for (final t in transfers)
-            ListTile(
-              title: Text('${people[t.from]} → ${people[t.to]}'),
-              trailing: Text(formatAmount(t.amount), style: titles.titleMedium),
-            ),
-        ],
+            ],
+            if (transfers.isEmpty) const Text('Переводы не нужны'),
+            for (final t in transfers)
+              ListTile(
+                title: Text('${people[t.from]} → ${people[t.to]}'),
+                trailing: Text(formatAmount(t.amount), style: titles.titleMedium),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -237,73 +262,75 @@ class _VenuePageState extends State<VenuePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Заведение')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            controller: name,
-            decoration: const InputDecoration(labelText: 'Название'),
-          ),
-          const SizedBox(height: 16),
-          const Text('Кто платил по чеку'),
-          DropdownButton<int>(
-            isExpanded: true,
-            value: payer,
-            items: [
-              for (final p in widget.people.entries)
-                DropdownMenuItem(value: p.key, child: Text(p.value)),
-            ],
-            onChanged: (id) => setState(() => payer = id!),
-          ),
-          const SizedBox(height: 16),
-          SegmentedButton<SplitMode>(
-            segments: const [
-              ButtonSegment(value: SplitMode.equal, label: Text('Поровну')),
-              ButtonSegment(value: SplitMode.items, label: Text('По позициям')),
-            ],
-            selected: {mode},
-            onSelectionChanged: (s) => setState(() => mode = s.first),
-          ),
-          const SizedBox(height: 16),
-          if (mode == SplitMode.equal) ...[
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
             TextField(
-              controller: amount,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Сумма чека'),
+              controller: name,
+              decoration: const InputDecoration(labelText: 'Название'),
             ),
             const SizedBox(height: 16),
-            const Text('Кто присутствовал'),
-            chips(present),
-          ] else ...[
-            for (final item in items)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Expanded(
-                          child: Text(
-                              '${item.name}: ${formatAmount(item.price)}'),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete),
-                          onPressed: () => setState(() => items.remove(item)),
-                        ),
-                      ]),
-                      chips(item.eaters),
-                    ],
+            const Text('Кто платил по чеку'),
+            DropdownButton<int>(
+              isExpanded: true,
+              value: payer,
+              items: [
+                for (final p in widget.people.entries)
+                  DropdownMenuItem(value: p.key, child: Text(p.value)),
+              ],
+              onChanged: (id) => setState(() => payer = id!),
+            ),
+            const SizedBox(height: 16),
+            SegmentedButton<SplitMode>(
+              segments: const [
+                ButtonSegment(value: SplitMode.equal, label: Text('Поровну')),
+                ButtonSegment(value: SplitMode.items, label: Text('По позициям')),
+              ],
+              selected: {mode},
+              onSelectionChanged: (s) => setState(() => mode = s.first),
+            ),
+            const SizedBox(height: 16),
+            if (mode == SplitMode.equal) ...[
+              TextField(
+                controller: amount,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Сумма чека'),
+              ),
+              const SizedBox(height: 16),
+              const Text('Кто присутствовал'),
+              chips(present),
+            ] else ...[
+              for (final item in items)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Expanded(
+                            child: Text(
+                                '${item.name}: ${formatAmount(item.price)}'),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete),
+                            onPressed: () => setState(() => items.remove(item)),
+                          ),
+                        ]),
+                        chips(item.eaters),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            OutlinedButton(
-                onPressed: addItem, child: const Text('Добавить позицию')),
+              OutlinedButton(
+                  onPressed: addItem, child: const Text('Добавить позицию')),
+            ],
+            const SizedBox(height: 24),
+            FilledButton(onPressed: save, child: const Text('Сохранить')),
           ],
-          const SizedBox(height: 24),
-          FilledButton(onPressed: save, child: const Text('Сохранить')),
-        ],
+        ),
       ),
     );
   }
