@@ -22,7 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: 9.7.1
-      - run: gradle -p android testReleaseUnitTest assembleRelease -PbuildNumber=${{ github.run_number }}
+      - run: gradle -p android testDebugUnitTest assembleRelease -PbuildNumber=${{ github.run_number }}
       - name: Постоянная подпись
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
