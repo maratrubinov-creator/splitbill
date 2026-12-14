@@ -21,9 +21,27 @@ jobs:
         with:
           channel: stable
       - run: flutter create --platforms=android --project-name splitbill .
+      - name: Разрешение на интернет и название приложения
+        run: |
+          manifest=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$manifest"
+          sed -i 's|android:label="splitbill"|android:label="Кто кому должен"|' "$manifest"
       - run: flutter test
-      - run: flutter build apk --release
-      - run: cp build/app/outputs/flutter-apk/app-release.apk splitbill.apk
+      - run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }}
+      - name: Постоянная подпись
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::warning::Секрет SIGNING_KEY не задан, подпись временная"
+            cp "$apk" splitbill.apk
+          else
+            echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/key.p12"
+            tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            "$tools/apksigner" sign --ks "$RUNNER_TEMP/key.p12" --ks-pass env:SIGNING_PASSWORD --out splitbill.apk "$apk"
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: android
@@ -37,7 +55,7 @@ jobs:
         with:
           channel: stable
       - run: flutter create --platforms=windows --project-name splitbill .
-      - run: flutter build windows --release
+      - run: flutter build windows --release --dart-define=BUILD=${{ github.run_number }}
       - run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath splitbill-windows.zip
       - uses: actions/upload-artifact@v6
         with:

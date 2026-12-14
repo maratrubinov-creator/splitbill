@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:splitbill/calc.dart';
+import 'package:splitbill/meeting.dart';
 
 void main() {
   test('копейки не теряются', () {
@@ -37,5 +38,15 @@ void main() {
       for (final t in settleDirect([first, second])) (t.from, t.to, t.amount),
     ];
     expect(result, [(1, 0, 50000), (1, 2, 50000), (2, 0, 10000)]);
+  });
+
+  test('расчёт сохраняется и читается', () {
+    final meeting = Meeting.create()..title = 'Пятница';
+    meeting.people[0] = 'Аня';
+    meeting.venues.add(Venue(name: 'Кафе', payer: 0)
+      ..mode = SplitMode.items
+      ..items = [Item(name: 'Сидр', price: 500, eaters: {0})]);
+    final copy = Meeting.fromJson(meeting.toJson());
+    expect(copy.toJson(), meeting.toJson());
   });
 }
