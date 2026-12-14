@@ -29,6 +29,8 @@ ThemeData buildTheme(Color seed, Brightness brightness) {
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surfaceContainer,
     appBarTheme: AppBarTheme(backgroundColor: scheme.surfaceContainer),
+    // Без заливки: иначе в тёмной теме невыбранные имена почти чёрные.
+    chipTheme: const ChipThemeData(backgroundColor: Colors.transparent),
     cardTheme: CardThemeData(
       elevation: 0,
       color: scheme.surfaceBright,
