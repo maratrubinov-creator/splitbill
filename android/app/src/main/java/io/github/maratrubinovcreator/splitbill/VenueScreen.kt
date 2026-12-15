@@ -116,7 +116,13 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) 
                         .forEachIndexed { i, (mode, title) ->
                             SegmentedButton(
                                 selected = venue.mode == mode,
-                                onClick = { venue = venue.copy(mode = mode) },
+                                onClick = {
+                                    venue = venue.copy(mode = mode)
+                                    // Из чека с позициями сумма известна: подставляем её.
+                                    if (mode == SplitMode.equal && parseAmount(amount) == null && venue.items.isNotEmpty()) {
+                                        amount = formatPlain(venue.items.sumOf { it.price })
+                                    }
+                                },
                                 shape = SegmentedButtonDefaults.itemShape(i, 2),
                             ) { Text(title) }
                         }

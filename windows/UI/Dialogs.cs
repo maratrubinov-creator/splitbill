@@ -222,7 +222,13 @@ namespace SplitBill
             payer.SelectedIndex = Math.Max(0, ids.IndexOf(venue.Payer));
             payer.SelectedIndexChanged += (s, e) => venue.Payer = ids[payer.SelectedIndex];
 
-            var equal = new Btn(Colors, "Поровну", Look.Chip, () => Later(() => venue.Mode = SplitMode.equal));
+            var equal = new Btn(Colors, "Поровну", Look.Chip, () => Later(() =>
+            {
+                venue.Mode = SplitMode.equal;
+                // Из чека с позициями сумма известна: подставляем её.
+                if (Calc.ParseAmount(amountText) == null && venue.Items.Count > 0)
+                    amountText = Calc.FormatPlain(venue.Items.Sum(i => i.Price));
+            }));
             var byItems = new Btn(Colors, "По позициям", Look.Chip, () => Later(() => venue.Mode = SplitMode.items));
             equal.Selected = venue.Mode == SplitMode.equal;
             byItems.Selected = !equal.Selected;
