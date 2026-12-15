@@ -1,6 +1,8 @@
 // Общие элементы экранов.
 package io.github.maratrubinovcreator.splitbill
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -55,7 +57,19 @@ fun Muted(text: String) {
 fun AmountRow(label: String, value: Int, style: TextStyle) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, style = style, modifier = Modifier.weight(1f))
-        Text(formatAmount(value), style = style)
+        if (style == MaterialTheme.typography.bodyMedium) {
+            Text(formatAmount(value), style = style)
+        } else {
+            // Итоговые суммы выделены фоном, чтобы их было легче найти глазами.
+            Text(
+                formatAmount(value),
+                style = style.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+        }
     }
 }
 

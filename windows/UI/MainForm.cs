@@ -150,6 +150,8 @@ namespace SplitBill
         Line Amount(string label, int value, Font font)
         {
             var sum = Calc.Format(value);
+            if (font != Ui.Body)
+                return new Line(new Text(label, font, colors.Text), new Pill(sum, Ui.Medium, colors.Selected, colors.Text));
             var width = TextRenderer.MeasureText(sum, font).Width + Ui.S(8);
             var right = new Label
             {

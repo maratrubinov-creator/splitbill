@@ -130,6 +130,36 @@ namespace SplitBill
         }
     }
 
+    /// Сумма на скруглённом фоне.
+    public class Pill : Control
+    {
+        readonly Color fill;
+        readonly Color ink;
+
+        public Pill(string text, Font font, Color fill, Color ink)
+        {
+            this.fill = fill;
+            this.ink = ink;
+            Font = font;
+            Text = text;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            var size = TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding);
+            Size = new Size(size.Width + Ui.S(20), size.Height + Ui.S(8));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent == null ? fill : Parent.BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(10)))
+            using (var brush = new SolidBrush(fill))
+                g.FillPath(brush, path);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width, Height), ink,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+    }
+
     /// Подпись слева, элементы справа.
     public class Line : Panel, IArrange
     {
