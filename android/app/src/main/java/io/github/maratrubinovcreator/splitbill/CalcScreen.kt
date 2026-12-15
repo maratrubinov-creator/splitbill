@@ -1,6 +1,8 @@
 // Раздел «Расчёт».
 package io.github.maratrubinovcreator.splitbill
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -194,9 +196,11 @@ fun CalcScreen(
                     Row(Modifier.padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${venue.name}: ${formatAmount(venue.total)}", style = titles.titleMedium)
+                            Text(venue.name, style = titles.titleMedium)
                             Muted("Платил(а): ${people[venue.payer]}")
                         }
+                        Spacer(Modifier.width(8.dp))
+                        AmountPill(venue.total, titles.titleMedium)
                         IconButton({ deleteVenue(index) }) { Icon(Icons.Filled.Delete, "Удалить заведение") }
                     }
                 }

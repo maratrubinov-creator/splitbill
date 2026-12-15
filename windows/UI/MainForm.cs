@@ -204,12 +204,12 @@ namespace SplitBill
             foreach (var v in venues)
             {
                 var venue = v;
-                var open = new Btn(colors, v.Name + ": " + Calc.Format(v.Total), Look.Card, () => OpenVenue(venue, null))
+                var open = new Btn(colors, v.Name, Look.Card, () => OpenVenue(venue, null))
                 {
                     Sub = "Платил(а): " + people[v.Payer], Height = Ui.S(64),
                 };
                 var delete = new Btn(colors, "Удалить", Look.Plain, () => DeleteVenue(venue));
-                content.Add(new Line(open, delete));
+                content.Add(new Line(open, new Pill(Calc.Format(v.Total), Ui.Medium, colors.Selected, colors.Text), delete));
             }
             var add = new Btn(colors, people.Count < 2 ? "Добавьте хотя бы двух участников" : "Добавить заведение",
                 Look.Filled, () => OpenVenue(null, null)) { Enabled = people.Count >= 2 };

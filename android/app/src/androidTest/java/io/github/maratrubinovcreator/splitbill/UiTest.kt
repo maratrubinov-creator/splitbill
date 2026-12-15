@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -58,11 +59,12 @@ class UiTest {
     @Test
     fun screensAndActions() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            rule.onNodeWithText("Бар: ${formatAmount(140000)}").assertExists()
+            rule.onNodeWithText("Платил(а): Аня").assertExists()
+            rule.onAllNodesWithText(formatAmount(140000)).onFirst().assertExists()
             shot("1-calc")
             rule.onNodeWithContentDescription("Удалить заведение").performClick()
             rule.onNodeWithText("Отменить").performClick()
-            rule.onNodeWithText("Бар: ${formatAmount(140000)}").performClick()
+            rule.onNodeWithText("Платил(а): Аня").performClick()
             shot("2-venue")
             rule.onAllNodesWithContentDescription("Изменить позицию").onFirst().performClick()
             shot("3-item")

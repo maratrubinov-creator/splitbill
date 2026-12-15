@@ -61,16 +61,22 @@ fun AmountRow(label: String, value: Int, style: TextStyle) {
             Text(formatAmount(value), style = style)
         } else {
             // Итоговые суммы выделены фоном, чтобы их было легче найти глазами.
-            Text(
-                formatAmount(value),
-                style = style.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-            )
+            AmountPill(value, style)
         }
     }
+}
+
+/** Сумма на цветной плашке. */
+@Composable
+fun AmountPill(value: Int, style: TextStyle) {
+    Text(
+        formatAmount(value),
+        style = style.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
 }
 
 @Composable
