@@ -238,16 +238,26 @@ namespace SplitBill
 
             if (venue.Mode == SplitMode.equal)
             {
-                amount = new Field(Colors, "Сумма чека", amountText);
-                amount.Box.TextChanged += (s, e) => amountText = amount.Box.Text;
-                content.Add(amount, new Text("Кто присутствовал", Ui.Body, Colors.Text), Chips(venue.Present));
+                if (venue.Items.Count > 0)
+                {
+                    content.Add(new Line(new Text("Сумма чека", Ui.Medium, Colors.Text),
+                            new Pill(Calc.Format(venue.Items.Sum(i => i.Price)), Ui.Medium, Colors.Selected, Colors.Text)),
+                        new Text("Взята из позиций чека и не меняется. Чтобы изменить, поправьте позиции.", Ui.Body, Colors.Muted));
+                }
+                else
+                {
+                    amount = new Field(Colors, "Сумма чека", amountText);
+                    amount.Box.TextChanged += (s, e) => amountText = amount.Box.Text;
+                    content.Add(amount);
+                }
+                content.Add(new Text("Кто присутствовал", Ui.Body, Colors.Text), Chips(venue.Present));
             }
             else
             {
                 if (venue.Items.Count > 0)
                 {
-                    content.Add(new Text("Всего по позициям: " + Calc.Format(venue.Items.Sum(i => i.Price)),
-                        Ui.Medium, Colors.Text));
+                    content.Add(new Line(new Text("Всего по позициям", Ui.Medium, Colors.Text),
+                        new Pill(Calc.Format(venue.Items.Sum(i => i.Price)), Ui.Medium, Colors.Selected, Colors.Text)));
                     if (excess > 0)
                         content.Add(new Text("Это на " + Calc.Format(excess) + " больше итога чека, проверьте цены.",
                             Ui.Body, Colors.Error));
@@ -306,7 +316,8 @@ namespace SplitBill
 
         void Save()
         {
-            var total = Calc.ParseAmount(amountText);
+            // Если есть позиции (например, из чека), сумма чека равна их итогу и не меняется.
+            var total = venue.Items.Count > 0 ? venue.Items.Sum(i => i.Price) : Calc.ParseAmount(amountText);
             var equal = venue.Mode == SplitMode.equal;
             if (equal && total == null) { Warn("Введите сумму чека"); return; }
             if (equal && venue.Present.Count == 0) { Warn("Отметьте, кто присутствовал"); return; }

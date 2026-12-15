@@ -73,7 +73,8 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) 
     }
 
     fun save() {
-        val total = parseAmount(amount)
+        // Если есть позиции (например, из чека), сумма чека равна их итогу и не меняется.
+        val total = if (venue.items.isNotEmpty()) venue.items.sumOf { it.price } else parseAmount(amount)
         val equal = venue.mode == SplitMode.equal
         when {
             equal && total == null -> warn("Введите сумму чека")
@@ -129,15 +130,27 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) 
                 }
             }
             if (venue.mode == SplitMode.equal) {
-                item { Field(amount, { amount = it }, "Сумма чека", number = true) }
+                if (venue.items.isNotEmpty()) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Сумма чека", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            AmountPill(venue.items.sumOf { it.price }, MaterialTheme.typography.titleMedium)
+                        }
+                        Muted("Взята из позиций чека и не меняется. Чтобы изменить, поправьте позиции.")
+                    }
+                } else {
+                    item { Field(amount, { amount = it }, "Сумма чека", number = true) }
+                }
                 item { Text("Кто присутствовал") }
                 item { Chips(people, venue.present) { venue = venue.copy(present = it) } }
             } else {
                 if (venue.items.isNotEmpty()) {
                     item {
                         val all = venue.items.all { it.eaters.size == people.size }
-                        Text("Всего по позициям: ${formatAmount(venue.items.sumOf { it.price })}",
-                            style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Всего по позициям", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            AmountPill(venue.items.sumOf { it.price }, MaterialTheme.typography.titleMedium)
+                        }
                         if (draft.excess > 0) {
                             Text("Это на ${formatAmount(draft.excess)} больше итога чека, проверьте цены.",
                                 color = MaterialTheme.colorScheme.error)
