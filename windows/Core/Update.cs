@@ -117,12 +117,14 @@ namespace SplitBill
                 entry.ExtractToFile(target, true);
             }
             var head = new byte[2];
+            bool valid;
             using (var file = File.OpenRead(target))
-                if (file.Length < 10000 || file.Read(head, 0, 2) != 2 || head[0] != 'M' || head[1] != 'Z')
-                {
-                    File.Delete(target);
-                    throw new ApplicationException("Скачанный файл не похож на программу");
-                }
+                valid = file.Length >= 10000 && file.Read(head, 0, 2) == 2 && head[0] == 'M' && head[1] == 'Z';
+            if (!valid)
+            {
+                File.Delete(target);
+                throw new ApplicationException("Скачанный файл не похож на программу");
+            }
         }
 
         /// Готовит новый exe рядом со старым и запускает подмену. После этого программу нужно закрыть:
