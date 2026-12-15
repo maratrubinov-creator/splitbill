@@ -473,9 +473,41 @@ namespace SplitBill
             if (status.Length > 0) card.Add(Body(status));
             var button = update == null
                 ? new Btn(colors, "Проверить обновления", Look.Filled, CheckUpdate) { Enabled = !busy }
-                : new Btn(colors, "Скачать обновление", Look.Filled, () => Process.Start(update.Url));
+                : new Btn(colors, "Установить обновление", Look.Filled, Install) { Enabled = !busy };
             card.Add(Buttons(button));
             content.Add(theme, card);
+        }
+
+        async void Install()
+        {
+            var found = update;
+            Later(() =>
+            {
+                busy = true;
+                status = "Скачиваю…";
+            });
+            try
+            {
+                var zip = await found.Download(percent => BeginInvoke((Action)(() =>
+                {
+                    status = "Скачиваю: " + percent + "%";
+                    Later(() => { });
+                })));
+                UpdateInfo.Apply(zip, Application.ExecutablePath);
+                Close(); // скрытый скрипт заменит файл и снова запустит программу
+            }
+            catch (ApplicationException e)
+            {
+                status = e.Message;
+                busy = false;
+                Later(() => { });
+            }
+            catch (Exception)
+            {
+                status = "Не удалось установить обновление";
+                busy = false;
+                Later(() => { });
+            }
         }
 
         async void CheckUpdate()

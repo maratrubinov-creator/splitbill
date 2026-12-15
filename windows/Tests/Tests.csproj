@@ -6,7 +6,9 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Tests.cs;..\Core\Calc.cs;..\Core\Meeting.cs;..\Core\Store.cs;..\Core\Receipt.cs" />
+    <Compile Include="Tests.cs;..\Core\Calc.cs;..\Core\Meeting.cs;..\Core\Store.cs;..\Core\Receipt.cs;..\Core\Update.cs" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 </Project>

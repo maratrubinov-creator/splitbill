@@ -45,7 +45,12 @@ class LogicTest {
         assertEquals(150050, parseAmount("1 500,5"))
         assertNull(parseAmount("abc"))
         assertNull(parseAmount("-1"))
-        assertEquals("1500,50", formatAmount(150050))
+        assertEquals("1\u00A0500,50\u00A0₽", formatAmount(150050))
+        assertEquals("0,05\u00A0₽", formatAmount(5))
+        assertEquals("1\u00A0000\u00A0000,00\u00A0₽", formatAmount(100000000))
+        assertEquals("1500,50", formatPlain(150050))
+        assertEquals(150050, parseAmount(formatAmount(150050)))
+        assertEquals(5, parseAmount("0,05 ₽"))
     }
 
     @Test
@@ -55,8 +60,8 @@ class LogicTest {
                 Item("Сидр", 50000, setOf(1)), Item("Пицца", 90000, setOf(0, 1, 2)))),
             Venue("Кафе", 0, amount = 100, present = setOf(0, 1)))
         assertEquals(
-            listOf(VenuePart("Бар", listOf("Сидр" to 50000, "Пицца (900 на 3)" to 30000)),
-                VenuePart("Кафе", listOf("Чек поровну (1 на 2)" to 50))),
+            listOf(VenuePart("Бар", listOf("Сидр" to 50000, "Пицца (${formatAmount(90000)} на 3)" to 30000)),
+                VenuePart("Кафе", listOf("Чек поровну (${formatAmount(100)} на 2)" to 50))),
             personReport(venues, 1))
         assertEquals(emptyList<VenuePart>(), personReport(venues, 9))
     }

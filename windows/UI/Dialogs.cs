@@ -84,7 +84,7 @@ namespace SplitBill
         {
             FormBorderStyle = FormBorderStyle.FixedDialog;
             name = new Field(colors, "Название", initial == null ? "" : initial.Name);
-            price = new Field(colors, "Цена", initial == null ? "" : Calc.Format(initial.Price));
+            price = new Field(colors, "Цена", initial == null ? "" : Calc.FormatPlain(initial.Price));
             var error = new Label
             {
                 ForeColor = colors.Error, AutoSize = true, Font = Ui.Small,
@@ -139,7 +139,7 @@ namespace SplitBill
             this.imported = imported;
             this.excess = excess;
             venue = source.Copy();
-            amountText = venue.Amount == 0 ? "" : Calc.Format(venue.Amount);
+            amountText = venue.Amount == 0 ? "" : Calc.FormatPlain(venue.Amount);
             initial = Snapshot();
             MinimumSize = new Size(Ui.S(420), Ui.S(420));
             scroller = new Scroller(colors);

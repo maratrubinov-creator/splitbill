@@ -19,6 +19,12 @@ namespace SplitBill
                 Shots.Save(args[1]);
                 return 0;
             }
+            // Проверка подмены файла на сборочной машине: без окон.
+            if (args.Length == 2 && args[0] == "--update-from")
+            {
+                UpdateInfo.Apply(args[1], Application.ExecutablePath);
+                return 0;
+            }
             bool first;
             using (new Mutex(true, "splitbill-single-instance", out first))
             {

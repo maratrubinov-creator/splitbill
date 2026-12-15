@@ -93,7 +93,7 @@ fun settleDirect(venues: List<Venue>): List<Transfer> {
 
 /** "1500", "1500,5", "99.90" -> сотые доли. null, если это не число. */
 fun parseAmount(text: String): Int? {
-    val clean = text.replace(Regex("[\\s\\u00A0]"), "").replace(',', '.')
+    val clean = text.replace(Regex("[\\s\\u00A0₽]"), "").replace(',', '.')
     if (!clean.matches(Regex("\\d*\\.?\\d+|\\d+\\."))) return null
     val value = clean.toDouble()
     if (value <= 0 || value > 1e7) return null
@@ -102,10 +102,14 @@ fun parseAmount(text: String): Int? {
 
 fun capitalize(text: String): String = text.replaceFirstChar { it.uppercaseChar() }
 
-fun formatAmount(cents: Int): String {
+/** Для показа: "1 144,50 ₽". Копейки видны всегда. */
+fun formatAmount(cents: Int): String = formatPlain(cents, group = true) + "\u00A0₽"
+
+/** Для полей ввода: "1144,50", без знака рубля и пробелов. */
+fun formatPlain(cents: Int, group: Boolean = false): String {
     val sign = if (cents < 0) "-" else ""
     val value = abs(cents)
-    val rest = value % 100
-    val whole = "$sign${value / 100}"
-    return if (rest == 0) whole else "$whole,${rest.toString().padStart(2, '0')}"
+    var whole = (value / 100).toString()
+    if (group) whole = whole.reversed().chunked(3).joinToString("\u00A0").reversed()
+    return "$sign$whole,${(value % 100).toString().padStart(2, '0')}"
 }

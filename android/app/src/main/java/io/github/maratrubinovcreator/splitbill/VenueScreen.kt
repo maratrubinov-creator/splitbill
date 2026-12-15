@@ -55,7 +55,7 @@ import kotlinx.coroutines.launch
 fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) {
     // Редактируем копию, чтобы выход назад ничего не менял.
     var venue by remember(draft) { mutableStateOf(draft.venue) }
-    val initialAmount = remember(draft) { if (draft.venue.amount == 0) "" else formatAmount(draft.venue.amount) }
+    val initialAmount = remember(draft) { if (draft.venue.amount == 0) "" else formatPlain(draft.venue.amount) }
     var amount by remember(draft) { mutableStateOf(initialAmount) }
     var leaving by remember(draft) { mutableStateOf(false) }
     var editing by remember(draft) { mutableStateOf<Int?>(null) } // -1 — новая позиция
@@ -223,7 +223,7 @@ private fun Chips(people: Map<Int, String>, selected: Set<Int>, change: (Set<Int
 @Composable
 private fun ItemDialog(initial: Item?, onDismiss: () -> Unit, onSave: (Item) -> Unit) {
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var price by remember { mutableStateOf(initial?.let { formatAmount(it.price) }.orEmpty()) }
+    var price by remember { mutableStateOf(initial?.let { formatPlain(it.price) }.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     fun submit() {
         val value = parseAmount(price)

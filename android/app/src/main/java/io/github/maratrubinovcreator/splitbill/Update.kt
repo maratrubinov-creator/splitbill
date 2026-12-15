@@ -1,6 +1,14 @@
 // Проверка новой версии в публичном репозитории выпусков.
 package io.github.maratrubinovcreator.splitbill
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -44,4 +52,70 @@ fun checkUpdate(): Update? {
         }
     }
     throw UpdateError("В новой версии пока нет файла для этой системы")
+}
+
+private const val MAX_APK = 100L * 1000 * 1000
+
+/** Скачивает APK в кэш приложения. [progress] — проценты, вызывается из фонового потока. */
+fun downloadUpdate(context: Context, update: Update, progress: (Int) -> Unit): File {
+    val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+    dir.listFiles()?.forEach { it.delete() }
+    val file = File(dir, "splitbill.apk")
+    try {
+        val connection = URL(update.url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.setRequestProperty("User-Agent", "splitbill")
+        try {
+            if (connection.responseCode != 200) throw UpdateError("Сервер ответил ${connection.responseCode}")
+            // Переадресация GitHub не должна уводить на чужой сайт.
+            if (connection.url.protocol != "https") throw UpdateError("Небезопасная ссылка на файл")
+            val total = connection.contentLengthLong
+            var done = 0L
+            connection.inputStream.use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        done += count
+                        if (done > MAX_APK) throw UpdateError("Файл обновления слишком большой")
+                        output.write(buffer, 0, count)
+                        if (total > 0) progress((done * 100 / total).toInt())
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    } catch (e: IOException) {
+        file.delete()
+        throw UpdateError("Не удалось скачать обновление. Проверьте интернет.")
+    }
+    // Это должно быть именно наше приложение и более новая сборка.
+    val info = context.packageManager.getPackageArchiveInfo(file.path, 0)
+    val code = info?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong() }
+    if (info == null || info.packageName != context.packageName || code == null || code <= BuildConfig.BUILD) {
+        file.delete()
+        throw UpdateError("Скачанный файл не подходит для установки")
+    }
+    return file
+}
+
+/** true — открыт системный экран установки. false — нужно сначала разрешить установку из этого приложения. */
+fun installUpdate(context: Context, file: File): Boolean {
+    if (!context.packageManager.canRequestPackageInstalls()) {
+        context.startActivity(
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return false
+    }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+    context.startActivity(
+        Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+    return true
 }

@@ -19,7 +19,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: 9.7.1
-      - run: gradle -p android testDebugUnitTest assembleRelease assembleDebug assembleDebugAndroidTest -PbuildNumber=9
+      - run: gradle -p android testDebugUnitTest assembleRelease assembleDebug assembleDebugAndroidTest -PbuildNumber=11
       - name: Подпись постоянным ключом для проверки обновления
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
@@ -63,12 +63,30 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project windows/Tests/Tests.csproj -c Release
-      - run: dotnet build windows/SplitBill.csproj -c Release -p:Version=1.0.0.9 -o out
+      - run: dotnet build windows/SplitBill.csproj -c Release -p:Version=1.0.0.11 -o out
       - run: Compress-Archive -Path out\splitbill.exe* -DestinationPath splitbill-windows.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: app-windows
           path: splitbill-windows.zip
+      - name: Подмена файла при обновлении
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force app, fresh | Out-Null
+          Copy-Item out\splitbill.exe app\splitbill.exe
+          Copy-Item out\splitbill.exe fresh\splitbill.exe
+          [IO.File]::AppendAllText("$PWD\fresh\splitbill.exe", "x")   # отличается от установленного
+          Compress-Archive fresh\splitbill.exe new.zip
+          $want = (Get-FileHash fresh\splitbill.exe).Hash
+          $p = Start-Process app\splitbill.exe -ArgumentList '--update-from', "$PWD\new.zip" -PassThru
+          $p.WaitForExit(30000) | Out-Null
+          $ok = $false
+          for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
+            Start-Sleep -Milliseconds 500
+            $ok = (Test-Path app\splitbill.exe) -and ((Get-FileHash app\splitbill.exe).Hash -eq $want)
+          }
+          if (-not $ok) { throw 'Файл не заменён' }
+          Get-Process splitbill -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Снимки окон
         run: |
           $p = Start-Process out\splitbill.exe -ArgumentList '--shots', "$PWD\shots" -PassThru

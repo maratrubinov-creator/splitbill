@@ -58,11 +58,11 @@ class UiTest {
     @Test
     fun screensAndActions() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            rule.onNodeWithText("Бар: 1400").assertExists()
+            rule.onNodeWithText("Бар: ${formatAmount(140000)}").assertExists()
             shot("1-calc")
             rule.onNodeWithContentDescription("Удалить заведение").performClick()
             rule.onNodeWithText("Отменить").performClick()
-            rule.onNodeWithText("Бар: 1400").performClick()
+            rule.onNodeWithText("Бар: ${formatAmount(140000)}").performClick()
             shot("2-venue")
             rule.onAllNodesWithContentDescription("Изменить позицию").onFirst().performClick()
             shot("3-item")
@@ -77,7 +77,7 @@ class UiTest {
             rule.onNodeWithText("Расчёт").performClick()
             shot("6-calc-dark")
             val list = rule.onNode(hasScrollToNodeAction())
-            list.performScrollToNode(hasText("Пицца (900 на 3)"))
+            list.performScrollToNode(hasText("Пицца (${formatAmount(90000)} на 3)"))
             shot("6a-by-people")
             list.performScrollToNode(hasText("По заведениям"))
             rule.onNodeWithText("По заведениям").performClick()

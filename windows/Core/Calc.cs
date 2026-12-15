@@ -177,7 +177,7 @@ namespace SplitBill
         /// "1500", "1500,5", "99.90" -> сотые доли. null, если это не число.
         public static int? ParseAmount(string text)
         {
-            var clean = Regex.Replace(text ?? "", @"\s", "").Replace(',', '.');
+            var clean = Regex.Replace(text ?? "", @"[\s₽]", "").Replace(',', '.');
             double value;
             if (!double.TryParse(clean, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value)
                 || value <= 0 || value > 1e7) return null;
@@ -191,12 +191,25 @@ namespace SplitBill
             return string.IsNullOrEmpty(text) ? "" : char.ToUpper(text[0]) + text.Substring(1);
         }
 
+        /// Для показа: "1 144,50 ₽". Копейки видны всегда.
         public static string Format(int cents)
         {
-            var sign = cents < 0 ? "-" : "";
-            var abs = Math.Abs(cents);
-            var whole = sign + (abs / 100);
-            return abs % 100 == 0 ? whole : whole + "," + (abs % 100).ToString("00");
+            return FormatPlain(cents, true) + "\u00A0₽";
+        }
+
+        /// Для полей ввода: "1144,50", без знака рубля и пробелов.
+        public static string FormatPlain(int cents, bool group = false)
+        {
+            var abs = Math.Abs((long)cents);
+            var whole = (abs / 100).ToString(CultureInfo.InvariantCulture);
+            if (group)
+            {
+                var parts = new List<string>();
+                for (var end = whole.Length; end > 0; end -= 3)
+                    parts.Insert(0, whole.Substring(Math.Max(0, end - 3), Math.Min(3, end)));
+                whole = string.Join("\u00A0", parts);
+            }
+            return (cents < 0 ? "-" : "") + whole + "," + (abs % 100).ToString("00");
         }
     }
 }

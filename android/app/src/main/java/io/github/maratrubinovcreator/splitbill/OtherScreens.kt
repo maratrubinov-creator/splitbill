@@ -150,11 +150,27 @@ fun SettingsScreen(store: Store, modifier: Modifier, update: Update?, found: (Up
                 if (update == null) {
                     BigButton("Проверить обновления", enabled = !busy, onClick = ::check)
                 } else {
-                    BigButton("Скачать обновление") {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.url)))
-                        } catch (e: Exception) {
-                            status = "Не удалось открыть ссылку на скачивание"
+                    BigButton("Установить обновление", enabled = !busy) {
+                        busy = true
+                        status = "Скачиваю…"
+                        scope.launch {
+                            try {
+                                val file = withContext(Dispatchers.IO) {
+                                    downloadUpdate(context, update) { percent ->
+                                        scope.launch { status = "Скачиваю: $percent%" }
+                                    }
+                                }
+                                status = if (installUpdate(context, file)) {
+                                    "Подтвердите установку в окне системы"
+                                } else {
+                                    "Разрешите установку для «Кто кому должен» и нажмите кнопку ещё раз"
+                                }
+                            } catch (e: UpdateError) {
+                                status = e.message!!
+                            } catch (e: Exception) {
+                                status = "Не удалось установить обновление"
+                            }
+                            busy = false
                         }
                     }
                 }

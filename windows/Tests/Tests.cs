@@ -90,11 +90,12 @@ namespace SplitBill
             cafe.Present.UnionWith(new[] { 0, 1 });
             var report = string.Join("; ", Calc.PersonReport(new[] { pizza, cafe }, 1)
                 .Select(p => p.Venue + ": " + string.Join(", ", p.Lines.Select(l => l.Item1 + "=" + l.Item2))));
-            Check(report == "Бар: Сидр=50000, Пицца (900 на 3)=30000; Кафе: Чек поровну (1 на 2)=50"
+            Check(report == "Бар: Сидр=50000, Пицца (900,00\u00A0₽ на 3)=30000; Кафе: Чек поровну (1,00\u00A0₽ на 2)=50"
                 && Calc.PersonReport(new[] { pizza }, 9).Count == 0, "сводка по участникам");
 
             Check(Calc.ParseAmount("1 500,5") == 150050 && Calc.ParseAmount("abc") == null
-                && Calc.ParseAmount("-1") == null && Calc.Format(150050) == "1500,50", "разбор сумм");
+                && Calc.ParseAmount("-1") == null && Calc.Format(150050) == "1\u00A0500,50\u00A0₽" && Calc.Format(5) == "0,05\u00A0₽"
+                && Calc.FormatPlain(150050) == "1500,50" && Calc.ParseAmount(Calc.Format(150050)) == 150050, "разбор сумм");
 
             var r = Receipt.Parse(Json(207500)).Single();
             Check(r.Place == "Бар «Пример»" && r.Excess == 0
@@ -105,6 +106,35 @@ namespace SplitBill
             Check(Receipt.Parse(Json(217500)).Single().Items.Last().Price == 10000
                 && Receipt.Parse(Json(200000)).Single().Excess == 7500, "расхождение с итогом чека");
             Check(new[] { "привет", "{", "[]", "<html></html>", Json(207500, 2) }.All(Rejected), "не чек и возврат отклоняются");
+
+            var zipDir = Path.Combine(Path.GetTempPath(), "splitbill-zip-" + Guid.NewGuid());
+            Directory.CreateDirectory(zipDir);
+            try
+            {
+                var good = Path.Combine(zipDir, "good.zip");
+                var fake = Path.Combine(zipDir, "fake.zip");
+                var program = new byte[20000];
+                program[0] = (byte)'M';
+                program[1] = (byte)'Z';
+                Action<string, byte[]> pack = (zip, bytes) =>
+                {
+                    using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                    using (var stream = archive.CreateEntry("splitbill.exe").Open())
+                        stream.Write(bytes, 0, bytes.Length);
+                };
+                pack(good, program);
+                pack(fake, new byte[20000]);
+                var target = Path.Combine(zipDir, "out.exe");
+                UpdateInfo.ExtractExe(good, target);
+                var bad = false;
+                try { UpdateInfo.ExtractExe(fake, target + "2"); } catch (ApplicationException) { bad = true; }
+                Check(File.ReadAllBytes(target).Length == 20000 && bad && !File.Exists(target + "2"),
+                    "обновление: exe достаётся из архива, чужой файл отклоняется");
+            }
+            finally
+            {
+                Directory.Delete(zipDir, true);
+            }
 
             var dir = Path.Combine(Path.GetTempPath(), "splitbill-test-" + Guid.NewGuid());
             try
