@@ -54,8 +54,16 @@ namespace SplitBill
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
         static extern int SetWindowTheme(IntPtr window, string app, string ids);
 
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Form, object> applied =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Form, object>();
+
         public void TitleBar(Form form)
         {
+            // Заголовок перерисовывается, только если тема действительно сменилась: иначе рамка моргает.
+            object last;
+            if (applied.TryGetValue(form, out last) && (bool)last == Dark) return;
+            applied.Remove(form);
+            applied.Add(form, Dark);
             try
             {
                 var value = Dark ? 1 : 0;

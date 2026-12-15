@@ -1,5 +1,6 @@
 // Простые элементы интерфейса. Рисуются средствами GDI+, на процессоре.
 using System;
+using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -35,6 +36,18 @@ namespace SplitBill
             path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
+        }
+
+        [DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+        /// Пока перерисовка выключена, окно не показывает промежуточные состояния: нет мерцания.
+        public static void Redraw(Control control, bool on)
+        {
+            SendMessage(control.Handle, 0x000B, on ? (IntPtr)1 : IntPtr.Zero, IntPtr.Zero);
+            if (!on) return;
+            control.Invalidate(true);
+            control.Update();
         }
 
         public static void Clear(Control control)

@@ -96,6 +96,8 @@ namespace SplitBill
             colors = Palette.For(store.Theme);
             BackColor = colors.Back;
             ForeColor = colors.Text;
+            var locked = IsHandleCreated;
+            if (locked) Ui.Redraw(this, false);
             if (IsHandleCreated) colors.TitleBar(this);
             SuspendLayout();
             var typed = nameField != null && !nameField.IsDisposed ? nameField.Box.Text : "";
@@ -125,6 +127,7 @@ namespace SplitBill
             scroller.Arrange();
             scroller.AutoScrollPosition = new Point(0, scrolled);
             if (typing) nameField.Box.Focus();
+            if (locked) Ui.Redraw(this, true);
         }
 
         public void GroupByVenues()
