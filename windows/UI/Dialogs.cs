@@ -243,7 +243,7 @@ namespace SplitBill
                 if (venue.Items.Count > 0)
                 {
                     content.Add(new Line(new Text("Сумма чека", Ui.Medium, Colors.Text),
-                            new Pill(Calc.Format(Calc.ItemsTotal(venue.Items)), Ui.Medium, Colors.Selected, Colors.Text)),
+                            new Pill(Calc.Format(Calc.ItemsTotal(venue.Items)), Ui.Medium, Colors.Tint, Colors.Text)),
                         new Text("Взята из позиций чека и не меняется. Чтобы изменить, поправьте позиции.", Ui.Body, Colors.Muted));
                 }
                 else
@@ -259,7 +259,7 @@ namespace SplitBill
                 if (venue.Items.Count > 0)
                 {
                     content.Add(new Line(new Text("Всего по позициям", Ui.Medium, Colors.Text),
-                        new Pill(Calc.Format(Calc.ItemsTotal(venue.Items)), Ui.Medium, Colors.Selected, Colors.Text)));
+                        new Pill(Calc.Format(Calc.ItemsTotal(venue.Items)), Ui.Medium, Colors.Tint, Colors.Text)));
                     if (excess > 0)
                         content.Add(new Text("Это на " + Calc.Format(excess) + " больше итога чека, проверьте цены.",
                             Ui.Body, Colors.Error));

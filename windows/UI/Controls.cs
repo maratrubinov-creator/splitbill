@@ -20,10 +20,24 @@ namespace SplitBill
             return (int)Math.Round(value * scale);
         }
 
-        public static readonly Font Body = new Font("Segoe UI", 10.5f);
-        public static readonly Font Small = new Font("Segoe UI", 9.5f);
-        public static readonly Font Medium = new Font("Segoe UI", 11f, FontStyle.Bold);
-        public static readonly Font Heading = new Font("Segoe UI", 14f);
+        static readonly System.Drawing.Text.InstalledFontCollection installed = new System.Drawing.Text.InstalledFontCollection();
+
+        static bool Has(string family)
+        {
+            return installed.Families.Any(f => f.Name == family);
+        }
+
+        // Шрифты Fluent: Segoe UI Variable в Windows 11, Segoe UI в Windows 10.
+        static readonly string Family = Has("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+        public static readonly Font Body = new Font(Family, 10f);
+        public static readonly Font Small = new Font(Family, 9f);
+        public static readonly Font Medium = new Font(Has("Segoe UI Semibold") ? "Segoe UI Semibold" : Family, 10f);
+        public static readonly Font Heading = new Font(Has("Segoe UI Semibold") ? "Segoe UI Semibold" : Family, 14f);
+
+        /// Значки: Segoe Fluent Icons (Windows 11) или Segoe MDL2 Assets (Windows 10).
+        public static readonly string IconFamily = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons"
+            : Has("Segoe MDL2 Assets") ? "Segoe MDL2 Assets" : null;
+        public static readonly Font Icons = IconFamily == null ? null : new Font(IconFamily, 12f);
 
         public static GraphicsPath Round(Rectangle r, int radius)
         {
@@ -117,9 +131,13 @@ namespace SplitBill
             }
             e.Graphics.Clear(Parent == null ? fill.Value : Parent.BackColor);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(16)))
+            using (var path = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(8)))
             using (var brush = new SolidBrush(fill.Value))
+            using (var pen = new Pen(Palette.Mix(fill.Value, fill.Value.GetBrightness() > 0.5f ? Color.Black : Color.White, 0.09f)))
+            {
                 e.Graphics.FillPath(brush, path);
+                e.Graphics.DrawPath(pen, path);
+            }
         }
     }
 
@@ -165,7 +183,7 @@ namespace SplitBill
             var g = e.Graphics;
             g.Clear(Parent == null ? fill : Parent.BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(10)))
+            using (var path = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(6)))
             using (var brush = new SolidBrush(fill))
                 g.FillPath(brush, path);
             TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width, Height), ink,
@@ -248,15 +266,18 @@ namespace SplitBill
         }
     }
 
-    public enum Look { Filled, Outlined, Plain, Chip, Card }
+    public enum Look { Filled, Outlined, Plain, Chip, Card, Nav }
 
     public class Btn : Button
     {
         readonly Palette colors;
         readonly Look look;
+        bool hover;
         public bool Selected;
         /// Вторая, приглушённая строка (для карточек).
         public string Sub;
+        /// Значок из шрифта Segoe Fluent Icons (для пунктов меню).
+        public string Glyph;
 
         public Btn(Palette colors, string text, Look look, Action click)
         {
@@ -264,12 +285,26 @@ namespace SplitBill
             this.look = look;
             Text = text;
             UseMnemonic = false;
-            Font = look == Look.Card ? Ui.Body : Ui.Medium;
+            Font = look == Look.Card ? Ui.Body : look == Look.Nav ? Ui.Body : Ui.Medium;
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             var width = TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
-            Size = new Size(width + Ui.S(look == Look.Chip ? 28 : 36), Ui.S(look == Look.Chip ? 34 : 42));
+            Size = new Size(width + Ui.S(look == Look.Chip ? 24 : 32), Ui.S(look == Look.Chip ? 32 : 36));
             if (click != null) Click += (s, e) => click();
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            hover = false;
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -278,24 +313,51 @@ namespace SplitBill
             g.Clear(Parent == null ? colors.Back : Parent.BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            var radius = look == Look.Chip ? Ui.S(8) : look == Look.Card ? Ui.S(16) : Height / 2;
-            var fill = look == Look.Filled ? colors.Accent
-                : look == Look.Card ? colors.Card
-                : Selected ? colors.Selected : Color.Transparent;
-            var text = look == Look.Filled ? colors.OnAccent
-                : look == Look.Plain || look == Look.Outlined ? colors.Accent : colors.Text;
-            if (Selected) text = colors.Text;
+            var radius = look == Look.Card ? Ui.S(8) : Ui.S(4);
+            var hot = hover && Enabled;
+            var fill = Color.Transparent;
+            var text = colors.Text;
+            var border = Color.Transparent;
+            switch (look)
+            {
+                case Look.Filled:
+                    fill = hot ? Palette.Mix(colors.Accent, colors.Dark ? Color.White : Color.Black, 0.1f) : colors.Accent;
+                    text = colors.OnAccent;
+                    break;
+                case Look.Outlined:
+                    fill = hot ? colors.Selected : colors.Card;
+                    border = colors.Line;
+                    break;
+                case Look.Plain:
+                    fill = hot ? colors.Selected : Color.Transparent;
+                    text = colors.Accent;
+                    break;
+                case Look.Chip:
+                    fill = Selected ? (hot ? Palette.Mix(colors.Accent, colors.Dark ? Color.White : Color.Black, 0.1f) : colors.Accent)
+                        : hot ? colors.Selected : colors.Card;
+                    text = Selected ? colors.OnAccent : colors.Text;
+                    border = Selected ? Color.Transparent : colors.Line;
+                    break;
+                case Look.Card:
+                    fill = hot ? Palette.Mix(colors.Card, colors.Selected, 0.6f) : colors.Card;
+                    border = Palette.Mix(colors.Card, colors.Dark ? Color.White : Color.Black, 0.09f);
+                    break;
+                case Look.Nav:
+                    fill = Selected ? colors.Selected : hot ? Palette.Mix(colors.Back, colors.Selected, 0.55f) : Color.Transparent;
+                    break;
+            }
             if (!Enabled)
             {
-                fill = colors.Field;
+                fill = colors.Selected;
                 text = colors.Muted;
+                border = Color.Transparent;
             }
             using (var path = Ui.Round(r, radius))
             {
                 if (fill != Color.Transparent)
                     using (var brush = new SolidBrush(fill)) g.FillPath(brush, path);
-                if (look == Look.Outlined || (look == Look.Chip && !Selected))
-                    using (var pen = new Pen(colors.Line)) g.DrawPath(pen, path);
+                if (border != Color.Transparent)
+                    using (var pen = new Pen(border)) g.DrawPath(pen, path);
                 if (Focused && ShowFocusCues)
                     using (var pen = new Pen(colors.Text, Ui.S(2))) g.DrawPath(pen, path);
             }
@@ -311,6 +373,25 @@ namespace SplitBill
                         colors.Muted, flags);
                 return;
             }
+            if (look == Look.Nav)
+            {
+                if (Selected)
+                    using (var path = Ui.Round(new Rectangle(0, (Height - Ui.S(16)) / 2, Ui.S(3), Ui.S(16)), Ui.S(2)))
+                    using (var brush = new SolidBrush(colors.Accent))
+                        g.FillPath(brush, path);
+                var left = Ui.S(16);
+                if (Glyph != null && Ui.Icons != null)
+                {
+                    TextRenderer.DrawText(g, Glyph, Ui.Icons, new Rectangle(left, 0, Ui.S(24), Height),
+                        Selected ? colors.Accent : colors.Text,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                    left += Ui.S(32);
+                }
+                TextRenderer.DrawText(g, Text, Selected ? Ui.Medium : Ui.Body,
+                    new Rectangle(left, 0, Width - left - Ui.S(8), Height), colors.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                return;
+            }
             TextRenderer.DrawText(g, Text, Font, r, text, TextFormatFlags.HorizontalCenter
                 | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
@@ -321,31 +402,56 @@ namespace SplitBill
     {
         public readonly TextBox Box;
         readonly Label caption;
+        readonly Palette colors;
 
         public Field(Palette colors, string label, string value)
         {
+            this.colors = colors;
             BackColor = colors.Field;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw, true);
             caption = new Label
             {
                 Text = label, Font = Ui.Small, ForeColor = colors.Muted, AutoSize = true,
-                Location = new Point(Ui.S(12), Ui.S(5)), UseMnemonic = false,
+                Location = new Point(Ui.S(12), Ui.S(5)), UseMnemonic = false, BackColor = colors.Field,
             };
+            caption.Click += (s, e) => Box.Focus();
             Box = new TextBox
             {
                 Text = value, Font = Ui.Body, BorderStyle = BorderStyle.None,
                 BackColor = colors.Field, ForeColor = colors.Text, AccessibleName = label,
             };
+            Box.GotFocus += (s, e) => Invalidate();
+            Box.LostFocus += (s, e) => Invalidate();
             Controls.Add(Box);
             Controls.Add(caption);
             Height = Ui.S(52);
             Click += (s, e) => Box.Focus();
         }
 
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent == null ? colors.Back : Parent.BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = Ui.Round(r, Ui.S(4)))
+            using (var brush = new SolidBrush(colors.Field))
+            using (var pen = new Pen(colors.Line))
+            {
+                g.FillPath(brush, path);
+                g.DrawPath(pen, path);
+            }
+            if (Box.Focused)
+                using (var pen = new Pen(colors.Accent, Ui.S(2)))
+                    g.DrawLine(pen, Ui.S(4), Height - Ui.S(2), Width - Ui.S(4), Height - Ui.S(2));
+        }
+
         public int Arrange(int width)
         {
-            var height = Math.Max(Ui.S(52), Ui.S(25) + Box.PreferredHeight + Ui.S(4));
+            var height = Math.Max(Ui.S(52), Ui.S(25) + Box.PreferredHeight + Ui.S(6));
             Size = new Size(width, height);
-            Box.SetBounds(Ui.S(14), Ui.S(26), Math.Max(1, width - Ui.S(28)), Box.PreferredHeight);
+            Box.SetBounds(Ui.S(13), Ui.S(26), Math.Max(1, width - Ui.S(26)), Box.PreferredHeight);
             return height;
         }
     }

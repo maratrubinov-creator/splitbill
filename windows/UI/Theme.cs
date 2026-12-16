@@ -10,25 +10,56 @@ namespace SplitBill
     public class Palette
     {
         public bool Dark;
-        public Color Back, Card, Field, Text, Muted, Accent, OnAccent, Selected, Line, Error;
+        /// Back — фон окна, Card — карточки, Field — поля ввода, Selected — выбранный и наведённый элемент,
+        /// Line — рамки кнопок, Tint — подложка сумм (оттенок цвета акцента).
+        public Color Back, Card, Field, Text, Muted, Accent, OnAccent, Selected, Line, Error, Tint;
 
         public static Palette For(ThemeMode mode)
         {
             var dark = mode == ThemeMode.dark || (mode == ThemeMode.system && SystemDark());
-            return dark
+            var accent = SystemAccent(dark);
+            var p = dark
                 ? new Palette
                 {
                     Dark = true,
-                    Back = C(0x1A2120), Card = C(0x28302F), Field = C(0x343D3C), Text = C(0xDEE4E2),
-                    Muted = C(0xBEC9C6), Accent = C(0x82D5C8), OnAccent = C(0x003731),
-                    Selected = C(0x334B47), Line = C(0x6F7977), Error = C(0xFFB4AB),
+                    Back = C(0x202020), Card = C(0x2B2B2B), Field = C(0x323232), Text = C(0xFFFFFF),
+                    Muted = C(0xCFCFCF), Accent = accent, OnAccent = C(0x000000),
+                    Selected = C(0x3A3A3A), Line = C(0x4D4D4D), Error = C(0xFF99A4),
                 }
                 : new Palette
                 {
-                    Back = C(0xE9EFED), Card = C(0xF6FBF9), Field = C(0xDEE4E2), Text = C(0x171D1C),
-                    Muted = C(0x3F4947), Accent = C(0x006A60), OnAccent = C(0xFFFFFF),
-                    Selected = C(0xCCE8E3), Line = C(0x9AA5A2), Error = C(0xBA1A1A),
+                    Back = C(0xF3F3F3), Card = C(0xFFFFFF), Field = C(0xFBFBFB), Text = C(0x1A1A1A),
+                    Muted = C(0x5F5F5F), Accent = accent, OnAccent = C(0xFFFFFF),
+                    Selected = C(0xE9E9E9), Line = C(0xD1D1D1), Error = C(0xC42B1C),
                 };
+            p.Tint = Mix(p.Card, p.Accent, dark ? 0.28f : 0.14f);
+            return p;
+        }
+
+        /// Смесь двух цветов: доля [amount] от [to].
+        public static Color Mix(Color from, Color to, float amount)
+        {
+            return Color.FromArgb(255,
+                (int)(from.R + (to.R - from.R) * amount),
+                (int)(from.G + (to.G - from.G) * amount),
+                (int)(from.B + (to.B - from.B) * amount));
+        }
+
+        /// Цвет акцента из настроек Windows. В тёмной теме делаем его светлее, как это делает сама система.
+        static Color SystemAccent(bool dark)
+        {
+            var color = C(0x0067C0);
+            try
+            {
+                var value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM", "AccentColor", null);
+                if (value is int)
+                {
+                    var abgr = (int)value;
+                    color = Color.FromArgb(255, abgr & 255, (abgr >> 8) & 255, (abgr >> 16) & 255);
+                }
+            }
+            catch (Exception) { }
+            return dark ? Mix(color, Color.White, 0.35f) : Mix(color, Color.Black, 0.1f);
         }
 
         static Color C(int rgb)
@@ -68,6 +99,16 @@ namespace SplitBill
             {
                 var value = Dark ? 1 : 0;
                 DwmSetWindowAttribute(form.Handle, 20, ref value, 4);
+                // Windows 11: заголовок и рамка в цвет окна, как у слюдяного фона (Mica) в системных приложениях.
+                var caption = Back.R | (Back.G << 8) | (Back.B << 16);
+                var border = Mix(Back, Dark ? Color.White : Color.Black, 0.08f);
+                var borderValue = border.R | (border.G << 8) | (border.B << 16);
+                var text = Text.R | (Text.G << 8) | (Text.B << 16);
+                var round = 2;
+                DwmSetWindowAttribute(form.Handle, 35, ref caption, 4);
+                DwmSetWindowAttribute(form.Handle, 34, ref borderValue, 4);
+                DwmSetWindowAttribute(form.Handle, 36, ref text, 4);
+                DwmSetWindowAttribute(form.Handle, 33, ref round, 4);
             }
             catch (Exception) { } // старые версии Windows
         }

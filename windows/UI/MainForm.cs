@@ -34,8 +34,9 @@ namespace SplitBill
             Font = Ui.Body;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
             catch (Exception) { }
-            ClientSize = new Size(Ui.S(640), Math.Min(Ui.S(760), Screen.PrimaryScreen.WorkingArea.Height - Ui.S(60)));
-            MinimumSize = new Size(Ui.S(440), Ui.S(480));
+            ClientSize = new Size(Math.Min(Ui.S(1000), Screen.PrimaryScreen.WorkingArea.Width - Ui.S(60)),
+                Math.Min(Ui.S(760), Screen.PrimaryScreen.WorkingArea.Height - Ui.S(60)));
+            MinimumSize = new Size(Ui.S(720), Ui.S(520));
             StartPosition = FormStartPosition.CenterScreen;
             undoTimer.Tick += (s, e) => HideUndo();
             Render();
@@ -110,19 +111,28 @@ namespace SplitBill
             else if (Tab == 1) HistoryList(content);
             else Settings(content);
 
-            var tabs = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Top, Height = Ui.S(58), BackColor = colors.Card,
-                Padding = new Padding(Ui.S(12), Ui.S(8), 0, 0),
-            };
+            // Боковое меню в духе Fluent (NavigationView): значок и название, выбранный пункт с акцентной полоской.
+            var pane = new Panel { Dock = DockStyle.Left, Width = Ui.S(220), BackColor = colors.Back };
             var names = new[] { "Расчёт", "История", update == null ? "Настройки" : "Настройки •" };
+            var glyphs = new[] { "\uE8EF", "\uE81C", "\uE713" };
             for (var i = 0; i < names.Length; i++)
             {
                 var tab = i;
-                tabs.Controls.Add(new Btn(colors, names[i], Look.Plain, () => Later(() => Tab = tab)) { Selected = Tab == i });
+                pane.Controls.Add(new Btn(colors, names[i], Look.Nav, () => Later(() => Tab = tab))
+                {
+                    Selected = Tab == i, Glyph = glyphs[i],
+                    Bounds = new Rectangle(Ui.S(8), Ui.S(64) + i * Ui.S(44), Ui.S(204), Ui.S(40)),
+                    AccessibleName = names[i],
+                });
             }
+            pane.Controls.Add(new Label
+            {
+                Text = "Кто кому должен", Font = Ui.Medium, ForeColor = colors.Text, BackColor = colors.Back,
+                AutoSize = false, Bounds = new Rectangle(Ui.S(20), Ui.S(20), Ui.S(190), Ui.S(30)),
+                TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
+            });
             Controls.Add(scroller);
-            Controls.Add(tabs);
+            Controls.Add(pane);
             ResumeLayout(true);
             scroller.Arrange();
             scroller.AutoScrollPosition = new Point(0, scrolled);
@@ -154,7 +164,7 @@ namespace SplitBill
         {
             var sum = Calc.Format(value);
             if (font != Ui.Body)
-                return new Line(new Text(label, font, colors.Text), new Pill(sum, Ui.Medium, colors.Selected, colors.Text));
+                return new Line(new Text(label, font, colors.Text), new Pill(sum, Ui.Medium, colors.Tint, colors.Text));
             var width = TextRenderer.MeasureText(sum, font).Width + Ui.S(8);
             var right = new Label
             {
@@ -212,7 +222,7 @@ namespace SplitBill
                     Sub = "Платил(а): " + people[v.Payer], Height = Ui.S(64),
                 };
                 var delete = new Btn(colors, "Удалить", Look.Plain, () => DeleteVenue(venue));
-                content.Add(new Line(open, new Pill(Calc.Format(v.Total), Ui.Medium, colors.Selected, colors.Text), delete));
+                content.Add(new Line(open, new Pill(Calc.Format(v.Total), Ui.Medium, colors.Tint, colors.Text), delete));
             }
             var add = new Btn(colors, people.Count < 2 ? "Добавьте хотя бы двух участников" : "Добавить заведение",
                 Look.Filled, () => OpenVenue(null, null)) { Enabled = people.Count >= 2 };
