@@ -107,6 +107,23 @@ namespace SplitBill
                 && Receipt.Parse(Json(200000)).Single().Excess == 7500, "расхождение с итогом чека");
             Check(new[] { "привет", "{", "[]", "<html></html>", Json(207500, 2) }.All(Rejected), "не чек и возврат отклоняются");
 
+            var big = new List<Item>
+            {
+                new Item("a", 1000000000), new Item("b", 1000000000),
+                new Item("c", 1000000000),
+            };
+            Check(Calc.ItemsTotal(big) == int.MaxValue, "суммы: переполнение обрезается, а не уходит в минус");
+            using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(2048))
+            {
+                var data = new byte[] { 1, 2, 3, 4, 5 };
+                var key = rsa.ExportParameters(false);
+                var sig = rsa.SignData(data, System.Security.Cryptography.CryptoConfig.MapNameToOID("SHA256"));
+                var other = new byte[] { 1, 2, 3, 4, 6 };
+                Check(UpdateInfo.VerifySignature(data, sig, key.Modulus, key.Exponent)
+                    && !UpdateInfo.VerifySignature(other, sig, key.Modulus, key.Exponent)
+                    && !UpdateInfo.VerifySignature(data, new byte[256], key.Modulus, key.Exponent),
+                    "обновление: подпись проверяется, чужой файл отклоняется");
+            }
             var zipDir = Path.Combine(Path.GetTempPath(), "splitbill-zip-" + Guid.NewGuid());
             Directory.CreateDirectory(zipDir);
             try

@@ -17,7 +17,7 @@ data class Venue(
     val present: Set<Int> = emptySet(),
     val items: List<Item> = emptyList(),
 ) {
-    val total: Int get() = if (mode == SplitMode.equal) amount else items.sumOf { it.price }
+    val total: Int get() = if (mode == SplitMode.equal) amount else itemsTotal(items)
 }
 
 data class Transfer(val from: Int, val to: Int, val amount: Int)
@@ -99,6 +99,12 @@ fun parseAmount(text: String): Int? {
     if (value <= 0 || value > 1e7) return null
     return (value * 100).roundToInt().takeIf { it > 0 }
 }
+
+/** Предел суммы одного расчёта: 10 000 000 ₽ в копейках. Тогда все суммы гарантированно помещаются в Int. */
+const val MAX_TOTAL = 1_000_000_000L
+
+/** Сумма позиций без переполнения: слишком большое значение обрезается, а проверка при сохранении его отклонит. */
+fun itemsTotal(items: List<Item>): Int = items.sumOf { it.price.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
 fun capitalize(text: String): String = text.replaceFirstChar { it.uppercaseChar() }
 

@@ -4,6 +4,7 @@ package io.github.maratrubinovcreator.splitbill
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -88,5 +89,12 @@ class LogicTest {
         for (bad in listOf("привет", "{", "[]", "<html></html>", json(207500, 2))) {
             assertThrows(ReceiptError::class.java) { parseReceipts(bad) }
         }
+    }
+
+    @Test
+    fun hugeTotalsDoNotOverflow() {
+        val items = List(3) { Item("a", 1_000_000_000, emptySet()) }
+        assertEquals(Int.MAX_VALUE, itemsTotal(items))
+        assertTrue(items.sumOf { it.price.toLong() } > MAX_TOTAL)
     }
 }

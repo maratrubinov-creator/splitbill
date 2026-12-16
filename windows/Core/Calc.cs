@@ -41,7 +41,7 @@ namespace SplitBill
 
         public int Total
         {
-            get { return Mode == SplitMode.equal ? Amount : Items.Sum(i => i.Price); }
+            get { return Mode == SplitMode.equal ? Amount : Calc.ItemsTotal(Items); }
         }
 
         public Venue Copy()
@@ -192,6 +192,15 @@ namespace SplitBill
         }
 
         /// Для показа: "1 144,50 ₽". Копейки видны всегда.
+        /// Предел суммы одного расчёта: 10 000 000 ₽ в копейках. Тогда все суммы помещаются в int.
+        public const long MaxTotal = 1000000000L;
+
+        /// Сумма позиций без переполнения: слишком большое значение обрезается, проверка при сохранении его отклонит.
+        public static int ItemsTotal(IEnumerable<Item> items)
+        {
+            return (int)Math.Min(items.Sum(i => (long)i.Price), int.MaxValue);
+        }
+
         public static string Format(int cents)
         {
             return FormatPlain(cents, true) + "\u00A0₽";

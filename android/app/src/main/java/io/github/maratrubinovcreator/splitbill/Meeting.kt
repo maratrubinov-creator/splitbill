@@ -18,7 +18,7 @@ data class Meeting(
     val isEmpty: Boolean get() = people.isEmpty() && venues.isEmpty()
     val date: String get() = created.take(10).split('-').reversed().joinToString(".")
     val name: String get() = title.ifEmpty { "Расчёт от $date" }
-    val total: Int get() = venues.sumOf { it.total }
+    val total: Int get() = venues.sumOf { it.total.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)

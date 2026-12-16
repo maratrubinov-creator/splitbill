@@ -18,6 +18,7 @@ namespace SplitBill
     {
         public int Build;
         public string Url;
+        public string SigUrl;
 
         const string Latest = "https://api.github.com/repos/maratrubinov-creator/splitbill-releases/releases/latest";
 
@@ -59,17 +60,51 @@ namespace SplitBill
             var json = (IDictionary<string, object>)new JavaScriptSerializer().DeserializeObject(body);
             var build = int.Parse(((string)json["tag_name"]).Replace("build-", ""));
             if (build <= Current) return null;
+            string zipUrl = null, sigUrl = null;
             foreach (IDictionary<string, object> asset in (IEnumerable)json["assets"])
-                if ((string)asset["name"] == "splitbill-windows.zip")
-                {
-                    var url = (string)asset["browser_download_url"];
-                    if (!url.StartsWith("https://github.com/")) break;
-                    return new UpdateInfo { Build = build, Url = url };
-                }
+            {
+                var name = (string)asset["name"];
+                var url = (string)asset["browser_download_url"];
+                if (!url.StartsWith("https://github.com/")) continue;
+                if (name == "splitbill-windows.zip") zipUrl = url;
+                if (name == "splitbill-windows.zip.sig") sigUrl = url;
+            }
+            if (zipUrl != null && sigUrl != null) return new UpdateInfo { Build = build, Url = zipUrl, SigUrl = sigUrl };
+            if (zipUrl != null) throw new ApplicationException("У новой версии нет подписи, установка отменена");
             throw new ApplicationException("В новой версии пока нет файла для этой системы");
         }
 
         const long MaxSize = 50 * 1000 * 1000;
+
+        // Открытый ключ подписи выпусков (RSA 2048). Закрытый ключ хранится только в секретах сборки.
+        const string KeyModulus = "D82377FA3F8917D0B3AA3D143E5908EFB212F6918D5647A92136D7679DC1C3E508527B689B16842A6F5460AC2FE82C398743518215BD42EFA5F736330A0F972DFA5FA4984A40822ABAE1DE64852B37476FCB6DC5C7C39B0CB54AF6051FBE3B67C4DD574881C078A939F5B4F04C640CFEC62C012813C875CB76799D0E8C274E198284F388524308099948B1A86E3E5166FD2533B1AA59AF86651C0E06E9E5A68CA76AAA1B117F9C78BE7F6593D7FC22EA86977FE753BB710686C23AFB8F3074FE2FF03052B27E2CD6F88B21697BCE41604D6D238574D09367E3782C6E2EA7DF93F525CEE4E06B8ADFA5599F30E70744ACA3EC7458D4413002D5115743EBEBD351";
+        const string KeyExponent = "010001";
+
+        static byte[] FromHex(string hex)
+        {
+            var bytes = new byte[hex.Length / 2];
+            for (var i = 0; i < bytes.Length; i++) bytes[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            return bytes;
+        }
+
+        /// Проверяет подпись файла (RSA, SHA-256) ключом выпусков.
+        public static bool VerifySignature(byte[] data, byte[] signature)
+        {
+            return VerifySignature(data, signature, FromHex(KeyModulus), FromHex(KeyExponent));
+        }
+
+        public static bool VerifySignature(byte[] data, byte[] signature, byte[] modulus, byte[] exponent)
+        {
+            try
+            {
+                using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider())
+                {
+                    rsa.ImportParameters(new System.Security.Cryptography.RSAParameters { Modulus = modulus, Exponent = exponent });
+                    return rsa.VerifyData(data, System.Security.Cryptography.CryptoConfig.MapNameToOID("SHA256"), signature);
+                }
+            }
+            catch (Exception) { return false; }
+        }
 
         /// Скачивает архив во временную папку и возвращает путь к нему.
         public async Task<string> Download(Action<int> progress)
@@ -102,6 +137,26 @@ namespace SplitBill
             catch (WebException)
             {
                 throw new ApplicationException("Не удалось скачать обновление. Проверьте интернет.");
+            }
+            // Файл ставим только с подписью выпусков: даже если подменят файл на GitHub, чужой не пройдёт.
+            byte[] signature;
+            try
+            {
+                using (var client = new WebClient())
+                {
+                    client.Headers[HttpRequestHeader.UserAgent] = "splitbill";
+                    signature = client.DownloadData(SigUrl);
+                }
+            }
+            catch (WebException)
+            {
+                File.Delete(path);
+                throw new ApplicationException("Не удалось скачать подпись обновления");
+            }
+            if (signature.Length > 1024 || !VerifySignature(File.ReadAllBytes(path), signature))
+            {
+                File.Delete(path);
+                throw new ApplicationException("Подпись обновления не совпала, установка отменена");
             }
             return path;
         }

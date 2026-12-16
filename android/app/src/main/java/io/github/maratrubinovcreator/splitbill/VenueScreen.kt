@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 /** [done] получает сохранённое заведение или null, если пользователь вышел без сохранения. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) {
+fun VenueScreen(people: Map<Int, String>, draft: Draft, others: Long, done: (Venue?) -> Unit) {
     // Редактируем копию, чтобы выход назад ничего не менял.
     var venue by remember(draft) { mutableStateOf(draft.venue) }
     val initialAmount = remember(draft) { if (draft.venue.amount == 0) "" else formatPlain(draft.venue.amount) }
@@ -74,17 +74,18 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) 
 
     fun save() {
         // Если есть позиции (например, из чека), сумма чека равна их итогу и не меняется.
-        val total = if (venue.items.isNotEmpty()) venue.items.sumOf { it.price } else parseAmount(amount)
+        val total = if (venue.items.isNotEmpty()) venue.items.sumOf { it.price.toLong() } else parseAmount(amount)?.toLong()
         val equal = venue.mode == SplitMode.equal
         when {
             equal && total == null -> warn("Введите сумму чека")
+            others + (total ?: 0) > MAX_TOTAL -> warn("Сумма всего расчёта не может быть больше 10\u00A0000\u00A0000\u00A0₽")
             equal && venue.present.isEmpty() -> warn("Отметьте, кто присутствовал")
             !equal && venue.items.isEmpty() -> warn("Добавьте хотя бы одну позицию")
             !equal && venue.items.any { it.eaters.isEmpty() } ->
                 warn("У каждой позиции отметьте хотя бы одного человека")
             else -> done(venue.copy(
                 name = capitalize(venue.name.trim()).ifEmpty { "Заведение" },
-                amount = total ?: 0,
+                amount = total?.toInt() ?: 0,
             ))
         }
     }
@@ -121,7 +122,7 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) 
                                     venue = venue.copy(mode = mode)
                                     // Из чека с позициями сумма известна: подставляем её.
                                     if (mode == SplitMode.equal && parseAmount(amount) == null && venue.items.isNotEmpty()) {
-                                        amount = formatPlain(venue.items.sumOf { it.price })
+                                        amount = formatPlain(itemsTotal(venue.items))
                                     }
                                 },
                                 shape = SegmentedButtonDefaults.itemShape(i, 2),
@@ -134,7 +135,7 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) 
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Сумма чека", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            AmountPill(venue.items.sumOf { it.price }, MaterialTheme.typography.titleMedium)
+                            AmountPill(itemsTotal(venue.items), MaterialTheme.typography.titleMedium)
                         }
                         Muted("Взята из позиций чека и не меняется. Чтобы изменить, поправьте позиции.")
                     }
@@ -149,7 +150,7 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, done: (Venue?) -> Unit) 
                         val all = venue.items.all { it.eaters.size == people.size }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Всего по позициям", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            AmountPill(venue.items.sumOf { it.price }, MaterialTheme.typography.titleMedium)
+                            AmountPill(itemsTotal(venue.items), MaterialTheme.typography.titleMedium)
                         }
                         if (draft.excess > 0) {
                             Text("Это на ${formatAmount(draft.excess)} больше итога чека, проверьте цены.",

@@ -123,6 +123,7 @@ namespace SplitBill
         readonly IDictionary<int, string> people;
         readonly bool imported;
         readonly int excess;
+        readonly long others;
         readonly Venue venue; // копия: отмена ничего не меняет
         readonly Scroller scroller;
         readonly string initial;
@@ -133,11 +134,12 @@ namespace SplitBill
         public Venue Result;
 
         public VenueDialog(Palette colors, IDictionary<int, string> people, Venue source,
-            bool imported = false, int excess = 0) : base(colors, "Заведение", 540, 700)
+            bool imported = false, int excess = 0, long others = 0) : base(colors, "Заведение", 540, 700)
         {
             this.people = people;
             this.imported = imported;
             this.excess = excess;
+            this.others = others;
             venue = source.Copy();
             amountText = venue.Amount == 0 ? "" : Calc.FormatPlain(venue.Amount);
             initial = Snapshot();
@@ -227,7 +229,7 @@ namespace SplitBill
                 venue.Mode = SplitMode.equal;
                 // Из чека с позициями сумма известна: подставляем её.
                 if (Calc.ParseAmount(amountText) == null && venue.Items.Count > 0)
-                    amountText = Calc.FormatPlain(venue.Items.Sum(i => i.Price));
+                    amountText = Calc.FormatPlain(Calc.ItemsTotal(venue.Items));
             }));
             var byItems = new Btn(Colors, "По позициям", Look.Chip, () => Later(() => venue.Mode = SplitMode.items));
             equal.Selected = venue.Mode == SplitMode.equal;
@@ -241,7 +243,7 @@ namespace SplitBill
                 if (venue.Items.Count > 0)
                 {
                     content.Add(new Line(new Text("Сумма чека", Ui.Medium, Colors.Text),
-                            new Pill(Calc.Format(venue.Items.Sum(i => i.Price)), Ui.Medium, Colors.Selected, Colors.Text)),
+                            new Pill(Calc.Format(Calc.ItemsTotal(venue.Items)), Ui.Medium, Colors.Selected, Colors.Text)),
                         new Text("Взята из позиций чека и не меняется. Чтобы изменить, поправьте позиции.", Ui.Body, Colors.Muted));
                 }
                 else
@@ -257,7 +259,7 @@ namespace SplitBill
                 if (venue.Items.Count > 0)
                 {
                     content.Add(new Line(new Text("Всего по позициям", Ui.Medium, Colors.Text),
-                        new Pill(Calc.Format(venue.Items.Sum(i => i.Price)), Ui.Medium, Colors.Selected, Colors.Text)));
+                        new Pill(Calc.Format(Calc.ItemsTotal(venue.Items)), Ui.Medium, Colors.Selected, Colors.Text)));
                     if (excess > 0)
                         content.Add(new Text("Это на " + Calc.Format(excess) + " больше итога чека, проверьте цены.",
                             Ui.Body, Colors.Error));
@@ -317,9 +319,14 @@ namespace SplitBill
         void Save()
         {
             // Если есть позиции (например, из чека), сумма чека равна их итогу и не меняется.
-            var total = venue.Items.Count > 0 ? venue.Items.Sum(i => i.Price) : Calc.ParseAmount(amountText);
+            long? total = venue.Items.Count > 0 ? venue.Items.Sum(i => (long)i.Price) : (long?)Calc.ParseAmount(amountText);
             var equal = venue.Mode == SplitMode.equal;
             if (equal && total == null) { Warn("Введите сумму чека"); return; }
+            if (others + (total ?? 0) > Calc.MaxTotal)
+            {
+                Warn("Сумма всего расчёта не может быть больше 10\u00A0000\u00A0000\u00A0₽");
+                return;
+            }
             if (equal && venue.Present.Count == 0) { Warn("Отметьте, кто присутствовал"); return; }
             if (!equal && venue.Items.Count == 0) { Warn("Добавьте хотя бы одну позицию"); return; }
             if (!equal && venue.Items.Any(i => i.Eaters.Count == 0))
@@ -329,7 +336,7 @@ namespace SplitBill
             }
             var title = Calc.Capitalize(venue.Name.Trim());
             venue.Name = title.Length == 0 ? "Заведение" : title;
-            venue.Amount = total ?? 0;
+            venue.Amount = (int)(total ?? 0);
             Result = venue;
             saved = true;
             DialogResult = DialogResult.OK;

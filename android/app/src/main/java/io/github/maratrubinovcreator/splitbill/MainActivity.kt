@@ -106,7 +106,8 @@ fun App(store: Store) {
     AppTheme(store.theme) {
         val open = draft
         if (open != null) {
-            VenueScreen(store.current.people, open) { saved ->
+            val others = store.current.venues.filterIndexed { i, _ -> i != open.index }.sumOf { it.total.toLong() }
+            VenueScreen(store.current.people, open, others) { saved ->
                 if (saved != null) {
                     store.update { meeting ->
                         val venues = meeting.venues.toMutableList()

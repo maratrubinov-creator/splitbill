@@ -25,7 +25,7 @@ namespace SplitBill
         public bool IsEmpty { get { return People.Count == 0 && Venues.Count == 0; } }
         public string Date { get { return Created.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture); } }
         public string Name { get { return Title.Length == 0 ? "Расчёт от " + Date : Title; } }
-        public int Total { get { return Venues.Sum(v => v.Total); } }
+        public int Total { get { return (int)Math.Min(Venues.Sum(v => (long)v.Total), int.MaxValue); } }
 
         public Dictionary<string, object> ToJson()
         {

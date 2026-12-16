@@ -350,7 +350,8 @@ namespace SplitBill
                 edited.Items = receipt.Items;
             }
             using (var dialog = new VenueDialog(colors, Meeting.People, edited, receipt != null,
-                receipt == null ? 0 : receipt.Excess))
+                receipt == null ? 0 : receipt.Excess,
+                Meeting.Venues.Where(x => x != existing).Sum(x => (long)x.Total)))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 var result = dialog.Result;
