@@ -46,6 +46,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Запоминаем причину сбоя, чтобы её можно было посмотреть в настройках и прислать разработчику.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                getSharedPreferences("splitbill", MODE_PRIVATE).edit()
+                    .putString("last_crash", android.util.Log.getStackTraceString(error).take(6000)).commit()
+            }
+            previous?.uncaughtException(thread, error)
+        }
         val store = Store.open(this)
         setContent { App(store) }
     }

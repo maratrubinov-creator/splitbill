@@ -121,6 +121,14 @@ fun CalcScreen(
     }
 
     fun scanQr() {
+        try {
+            startScanner()
+        } catch (e: Throwable) {
+            say("Не удалось открыть сканер QR-кодов")
+        }
+    }
+
+    fun startScanner() {
         val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         GmsBarcodeScanning.getClient(context, options).startScan()
             .addOnSuccessListener { code ->

@@ -165,6 +165,18 @@ fun SettingsScreen(store: Store, modifier: Modifier, update: Update?, found: (Up
             }
         }
         item {
+            val crash = remember { context.getSharedPreferences("splitbill", Context.MODE_PRIVATE).getString("last_crash", null) }
+            if (crash != null) Section {
+                Text("Последний сбой", style = MaterialTheme.typography.titleLarge)
+                Muted(crash.lineSequence().take(6).joinToString("\n"))
+                BigOutlinedButton("Скопировать сведения о сбое") {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("splitbill", crash))
+                    say("Скопировано")
+                }
+            }
+        }
+        item {
             Section {
                 Text("Мои реквизиты", style = MaterialTheme.typography.titleLarge)
                 Field(store.myName, { store.setMyDetails(it, store.requisites) }, "Моё имя",
