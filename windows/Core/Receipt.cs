@@ -165,5 +165,35 @@ namespace SplitBill
                 Excess = sum > total ? (int)(sum - total) : 0,
             });
         }
+        }
+
+    /// Что есть в QR-коде кассового чека: дата и итоговая сумма (позиций там нет).
+    public class QrReceipt
+    {
+        public string Place;
+        public int Amount;
+
+        /// Разбирает строку вида "t=20261214T1830&s=1775.00&fn=...&i=...&fp=...&n=1".
+        public static QrReceipt Parse(string text)
+        {
+            var fields = new Dictionary<string, string>();
+            foreach (var part in (text ?? "").Trim().Split('&'))
+            {
+                var at = part.IndexOf('=');
+                if (at > 0) fields[part.Substring(0, at).Trim().ToLowerInvariant()] = part.Substring(at + 1).Trim();
+            }
+            string sum;
+            int? amount = fields.TryGetValue("s", out sum) ? Calc.ParseAmount(sum) : null;
+            if (amount == null) throw new ReceiptError("В QR-коде нет суммы чека: это не QR кассового чека");
+            if (amount.Value > Calc.MaxTotal) throw new ReceiptError("Сумма чека слишком большая");
+            string stamp;
+            string place = "Чек по QR-коду";
+            if (fields.TryGetValue("t", out stamp))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(stamp, @"^(\d{4})-?(\d{2})-?(\d{2})");
+                if (m.Success) place = "Чек от " + m.Groups[3].Value + "." + m.Groups[2].Value + "." + m.Groups[1].Value;
+            }
+            return new QrReceipt { Place = place, Amount = amount.Value };
+        }
     }
 }

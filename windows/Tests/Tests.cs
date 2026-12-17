@@ -222,6 +222,11 @@ namespace SplitBill
                 new JavaScriptSerializer().Serialize(talk.ToJson())));
             Check(round.Paid.Count == 1 && round.Venues[0].Adjust == 0, "отметки сохраняются");
 
+            var qr = QrReceipt.Parse("t=20261214T1830&s=1775.50&fn=9999&i=1&fp=2&n=1");
+            var qrBad = false;
+            try { QrReceipt.Parse("hello"); } catch (ReceiptError) { qrBad = true; }
+            Check(qr.Amount == 177550 && qr.Place == "Чек от 14.12.2026" && qrBad, "QR чека: сумма и дата");
+
             var backupDir = Path.Combine(Path.GetTempPath(), "splitbill-backup-" + Guid.NewGuid());
             try
             {

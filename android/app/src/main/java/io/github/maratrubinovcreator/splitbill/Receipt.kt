@@ -116,3 +116,20 @@ private fun add(result: MutableList<Receipt>, place: String, lines: List<Line>, 
     val title = capitalize(place.trim()).ifEmpty { "Чек" }
     result.add(Receipt(title, items, if (sum > total) (sum - total).toInt() else 0))
 }
+
+/** Что есть в QR-коде кассового чека: дата и итоговая сумма (позиций там нет). */
+data class QrReceipt(val place: String, val amount: Int)
+
+/** Разбирает строку QR-кода чека вида «t=20261214T1830&s=1775.00&fn=…&i=…&fp=…&n=1». */
+fun parseQr(text: String): QrReceipt {
+    val fields = text.trim().split('&').mapNotNull {
+        val at = it.indexOf('=')
+        if (at <= 0) null else it.substring(0, at).trim().lowercase() to it.substring(at + 1).trim()
+    }.toMap()
+    val amount = fields["s"]?.let { parseAmount(it) }
+        ?: throw ReceiptError("В QR-коде нет суммы чека: это не QR кассового чека")
+    if (amount > MAX_TOTAL) throw ReceiptError("Сумма чека слишком большая")
+    val date = fields["t"]?.let { Regex("^(\\d{4})-?(\\d{2})-?(\\d{2})").find(it) }
+        ?.let { "${it.groupValues[3]}.${it.groupValues[2]}.${it.groupValues[1]}" }
+    return QrReceipt(if (date == null) "Чек по QR-коду" else "Чек от $date", amount)
+}

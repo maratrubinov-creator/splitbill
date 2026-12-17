@@ -58,6 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +118,23 @@ fun CalcScreen(
                 say("Не удалось открыть файл")
             }
         }
+    }
+
+    fun scanQr() {
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(context, options).startScan()
+            .addOnSuccessListener { code ->
+                try {
+                    val qr = parseQr(code.rawValue.orEmpty())
+                    val meeting = store.current
+                    val venue = Venue(qr.place, meeting.people.keys.first(), SplitMode.equal,
+                        amount = qr.amount, present = meeting.people.keys)
+                    edit(listOf(Draft(null, venue, imported = true)))
+                } catch (e: ReceiptError) {
+                    say(e.message!!)
+                }
+            }
+            .addOnFailureListener { say("Не удалось открыть сканер QR-кодов. Нужны сервисы Google Play") }
     }
 
     fun isTaken(value: String, except: Int? = null) =
@@ -238,6 +258,8 @@ fun CalcScreen(
                     if (people.size >= 2) {
                         BigOutlinedButton("Загрузить чек из файла") { picker.launch(arrayOf("*/*")) }
                         Muted("JSON или HTML из приложения «Проверка чеков»")
+                        BigOutlinedButton("Сканировать QR чека") { scanQr() }
+                        Muted("Из QR берутся сумма и дата; позиции добавьте или загрузите файлом")
                     }
                 }
             }

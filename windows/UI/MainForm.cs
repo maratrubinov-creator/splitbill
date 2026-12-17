@@ -234,7 +234,9 @@ namespace SplitBill
             content.Add(add);
             if (people.Count >= 2)
                 content.Add(new Btn(colors, "Загрузить чек из файла", Look.Outlined, LoadReceipt),
-                    Muted("JSON или HTML из приложения «Проверка чеков»"));
+                    Muted("JSON или HTML из приложения «Проверка чеков»"),
+                    new Btn(colors, "Чек по QR-коду", Look.Outlined, LoadQr),
+                    Muted("Вставьте текст из QR-кода чека (его читает любое приложение-сканер): возьмём сумму и дату"));
             if (venues.Count == 0) return;
 
             content.Add(Heading("Итог"));
@@ -423,6 +425,25 @@ namespace SplitBill
                 catch (ReceiptError e) { Say(e.Message); return; }
                 catch (Exception) { Say("Не удалось открыть файл"); return; }
                 foreach (var receipt in receipts) OpenVenue(null, receipt);
+            }
+        }
+
+        void LoadQr()
+        {
+            var text = AskName("Текст из QR-кода чека", Clipboard.ContainsText() ? Clipboard.GetText().Trim() : "");
+            if (string.IsNullOrEmpty(text)) return;
+            QrReceipt qr;
+            try { qr = QrReceipt.Parse(text); }
+            catch (ReceiptError e) { Say(e.Message); return; }
+            var venue = NewVenue(qr.Place);
+            venue.Amount = qr.Amount;
+            using (var dialog = new VenueDialog(colors, Meeting.People, venue, true, 0,
+                Meeting.Venues.Sum(x => (long)x.Total)))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                Meeting.Venues.Add(dialog.Result);
+                store.Changed();
+                Later(() => { });
             }
         }
 

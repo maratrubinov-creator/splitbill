@@ -143,4 +143,13 @@ class LogicTest {
         assertTrue(!doneText.contains("Реквизиты"))
         assertTrue(!done.togglePaid(transfer).isPaid(transfer))
     }
+
+    @Test
+    fun qrReceiptGivesSumAndDate() {
+        val qr = parseQr("t=20261214T1830&s=1775.50&fn=9999&i=1&fp=2&n=1")
+        assertEquals(177550, qr.amount)
+        assertEquals("Чек от 14.12.2026", qr.place)
+        assertEquals("Чек по QR-коду", parseQr("s=10").place)
+        assertTrue(runCatching { parseQr("hello") }.exceptionOrNull() is ReceiptError)
+    }
 }
