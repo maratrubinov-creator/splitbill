@@ -185,6 +185,60 @@ namespace SplitBill
             {
                 Directory.Delete(dir, true);
             }
+            var tip = new Venue("Бар", 0) { Mode = SplitMode.items, Adjust = 4000 };
+            tip.Items.Add(new Item("a", 30000, new[] { 0 }));
+            tip.Items.Add(new Item("b", 10000, new[] { 1 }));
+            var tipShares = Calc.Shares(tip);
+            Check(tip.Total == 44000 && tipShares[0] == 33000 && tipShares[1] == 11000, "чаевые делятся пропорционально");
+            var odd = true;
+            foreach (var adjust in new[] { 1, 7, 100, -1, -333 })
+            {
+                var v = new Venue("x", 0) { Amount = 1000, Adjust = adjust };
+                v.Present.UnionWith(new[] { 0, 1, 2 });
+                odd &= Calc.Shares(v).Values.Sum() == v.Total;
+            }
+            Check(odd, "с чаевыми и скидкой копейки не теряются");
+            var cafe2 = new Venue("Кафе", 0) { Amount = 10000, Adjust = -2000 };
+            cafe2.Present.UnionWith(new[] { 0, 1 });
+            var line = Calc.PersonReport(new[] { cafe2 }, 1).Single().Lines.Last();
+            Check(line.Item1 == "Скидка" && line.Item2 == -1000, "скидка видна в сводке");
+
+            var talk = new Meeting { Id = "9", Created = new DateTime(2026, 12, 14), NextId = 2 };
+            talk.People[0] = "Саша";
+            talk.People[1] = "Паша";
+            var bar2 = new Venue("Бар", 0) { Amount = 100000 };
+            bar2.Present.UnionWith(new[] { 0, 1 });
+            talk.Venues.Add(bar2);
+            var transfer = Calc.SettleDirect(talk.Venues).Single();
+            var text = Calc.ShareText(talk, "Саша", "+7 900");
+            Check(text.Contains("• Паша → Саша") && text.Contains("Реквизиты для перевода (Саша): +7 900"), "текст итога с реквизитами");
+            talk.TogglePaid(transfer);
+            text = Calc.ShareText(talk, "Саша", "+7 900");
+            Check(talk.IsPaid(transfer) && text.Contains("✓ Паша → Саша") && text.Contains("Все переводы сделаны")
+                && !text.Contains("Реквизиты"), "отметка «переведено»");
+            bar2.Amount = 120000;
+            Check(!talk.IsPaid(Calc.SettleDirect(talk.Venues).Single()), "отметка сбрасывается при смене суммы");
+            var round = Meeting.FromJson(new JavaScriptSerializer().DeserializeObject(
+                new JavaScriptSerializer().Serialize(talk.ToJson())));
+            Check(round.Paid.Count == 1 && round.Venues[0].Adjust == 0, "отметки сохраняются");
+
+            var backupDir = Path.Combine(Path.GetTempPath(), "splitbill-backup-" + Guid.NewGuid());
+            try
+            {
+                var a = Store.Open(Path.Combine(backupDir, "a"));
+                a.Show(Sample()); a.Changed();
+                a.RememberFriend("Аня");
+                var file = a.ExportJson();
+                var b = Store.Open(Path.Combine(backupDir, "b"));
+                var added = b.ImportJson(file);
+                var again2 = b.ImportJson(file);
+                Check(added >= 1 && again2 == 0 && b.Friends.Contains("Аня"), "копия истории переносится без дублей");
+                var bad = false;
+                try { b.ImportJson("{\"app\":\"other\"}"); } catch (Exception) { bad = true; }
+                Check(bad, "чужой файл не принимается");
+            }
+            finally { try { Directory.Delete(backupDir, true); } catch (Exception) { } }
+
             return failed == 0 ? 0 : 1;
         }
     }

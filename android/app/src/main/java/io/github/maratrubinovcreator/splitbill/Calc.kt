@@ -16,8 +16,14 @@ data class Venue(
     val amount: Int = 0, // сумма чека при делении поровну
     val present: Set<Int> = emptySet(),
     val items: List<Item> = emptyList(),
+    /** Разница между чеком и суммой позиций: чаевые или округление (плюс), скидка (минус). */
+    val adjust: Int = 0,
 ) {
-    val total: Int get() = if (mode == SplitMode.equal) amount else itemsTotal(items)
+    /** Сумма по позициям или введённая сумма чека, без чаевых и скидок. */
+    val base: Int get() = if (mode == SplitMode.equal) amount else itemsTotal(items)
+
+    /** Сколько заплатил тот, кто платил по чеку. */
+    val total: Int get() = (base + adjust).coerceAtLeast(0)
 }
 
 data class Transfer(val from: Int, val to: Int, val amount: Int)
@@ -31,13 +37,18 @@ data class VenuePart(val venue: String, val lines: List<Pair<String, Int>>) {
 fun personReport(venues: List<Venue>, id: Int): List<VenuePart> = venues.mapNotNull { venue ->
     fun label(name: String, price: Int, people: Int) =
         if (people > 1) "$name (${formatAmount(price)} на $people)" else name
-    val lines = if (venue.mode == SplitMode.equal) {
-        listOfNotNull(shares(venue)[id]?.let { label("Чек поровну", venue.total, venue.present.size) to it })
+    val own = baseShares(venue)
+    val lines = (if (venue.mode == SplitMode.equal) {
+        listOfNotNull(own[id]?.let { label("Чек поровну", venue.base, venue.present.size) to it })
     } else {
         itemShares(venue).mapIndexedNotNull { i, part ->
             val item = venue.items[i]
             part[id]?.let { label(item.name, item.price, item.eaters.size) to it }
         }
+    }).toMutableList()
+    val extra = (shares(venue)[id] ?: 0) - (own[id] ?: 0)
+    if (lines.isNotEmpty() && extra != 0) {
+        lines.add((if (extra > 0) "Чаевые и разница по чеку" else "Скидка") to extra)
     }
     if (lines.isEmpty()) null else VenuePart(venue.name, lines)
 }
@@ -63,14 +74,63 @@ fun itemShares(venue: Venue): List<Map<Int, Int>> {
     }
 }
 
-/** Доли людей в чеке одного заведения. */
-fun shares(venue: Venue): Map<Int, Int> {
+/** Доли людей по ценам позиций, без чаевых и скидок. */
+fun baseShares(venue: Venue): Map<Int, Int> {
     if (venue.mode == SplitMode.equal) return split(venue.amount, venue.present)
     val result = sortedMapOf<Int, Int>()
     for (part in itemShares(venue)) {
         for ((id, value) in part) result[id] = (result[id] ?: 0) + value
     }
     return result
+}
+
+/** Доли людей в чеке одного заведения. Чаевые и скидка делятся пропорционально долям. */
+fun shares(venue: Venue): Map<Int, Int> {
+    val base = baseShares(venue)
+    return if (venue.adjust == 0) base else scaleShares(base, venue.total)
+}
+
+/** Растягивает доли так, чтобы их сумма стала [target]. Остаток достаётся тем, у кого дробный хвост больше. */
+fun scaleShares(base: Map<Int, Int>, target: Int): Map<Int, Int> {
+    val sum = base.values.sumOf { it.toLong() }
+    if (sum == 0L) return base
+    val result = base.mapValues { (_, v) -> (v.toLong() * target / sum).toInt() }.toSortedMap()
+    var rest = target - result.values.sum()
+    val order = base.keys.sortedWith(
+        compareByDescending<Int> { (base.getValue(it).toLong() * target) % sum }.thenBy { it })
+    var i = 0
+    while (rest > 0 && order.isNotEmpty()) {
+        val id = order[i % order.size]
+        result[id] = result.getValue(id) + 1
+        rest--
+        i++
+    }
+    return result
+}
+
+/** Текст итога для отправки в мессенджер. */
+fun shareText(meeting: Meeting, myName: String, requisites: String): String {
+    val people = meeting.people
+    val transfers = settleDirect(meeting.venues)
+    val left = transfers.filter { !meeting.isPaid(it) }
+    val text = StringBuilder(meeting.name).append('\n')
+    if (transfers.isEmpty()) text.append("Переводы не нужны\n")
+    for (t in transfers) {
+        val done = meeting.isPaid(t)
+        text.append(if (done) "✓ " else "• ")
+            .append(people[t.from]).append(" → ").append(people[t.to])
+            .append(": ").append(formatAmount(t.amount))
+            .append(if (done) " (переведено)" else "").append('\n')
+    }
+    if (transfers.isNotEmpty()) {
+        text.append(if (left.isEmpty()) "Все переводы сделаны" else "Осталось перевести: ${formatAmount(left.sumOf { it.amount })}")
+    }
+    val me = myName.trim()
+    val req = requisites.trim()
+    if (req.isNotEmpty() && left.any { me.isEmpty() || people[it.to].equals(me, ignoreCase = true) }) {
+        text.append("\nРеквизиты для перевода").append(if (me.isNotEmpty()) " ($me)" else "").append(": ").append(req)
+    }
+    return text.toString().trim()
 }
 
 /** Прямые долги: каждый должен тому, кто за него платил. Встречные долги пары вычитаются. */

@@ -18,12 +18,25 @@ class Store(private val prefs: SharedPreferences) {
     var theme by mutableStateOf(ThemeMode.system)
         private set
 
+    var friends by mutableStateOf(emptyList<String>())
+        private set
+    var myName by mutableStateOf("")
+        private set
+    var requisites by mutableStateOf("")
+        private set
+
     /** Копия истории, часть которой не удалось прочитать. */
     val backup: String? get() = prefs.getString("history_broken", null)
 
     init {
         theme = ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: ThemeMode.system
         prefs.getString("history", null)?.let(::load)
+        prefs.getString("friends", null)?.let { raw ->
+            friends = runCatching { JSONArray(raw).let { a -> (0 until a.length()).map { a.getString(it) } } }
+                .getOrDefault(emptyList())
+        }
+        myName = prefs.getString("my_name", "").orEmpty()
+        requisites = prefs.getString("requisites", "").orEmpty()
         val id = prefs.getString("current", null)
         history.firstOrNull { it.id == id }?.let { current = it }
     }
@@ -82,6 +95,53 @@ class Store(private val prefs: SharedPreferences) {
         history = history.filter { it.id != meeting.id }
         if (meeting.id == current.id) current = Meeting.create()
         save()
+    }
+
+    /** Запоминает имя, чтобы потом добавлять друга в расчёт одним нажатием. */
+    fun rememberFriend(name: String) {
+        if (friends.any { it.equals(name, ignoreCase = true) }) return
+        friends = (friends + name).sortedBy { it.lowercase() }
+        saveFriends()
+    }
+
+    fun forgetFriend(name: String) {
+        friends = friends - name
+        saveFriends()
+    }
+
+    private fun saveFriends() {
+        prefs.edit().putString("friends", JSONArray(friends).toString()).apply()
+    }
+
+    fun setMyDetails(name: String, details: String) {
+        myName = name.take(60)
+        requisites = details.take(200)
+        prefs.edit().putString("my_name", myName).putString("requisites", requisites).apply()
+    }
+
+    /** Вся история и список друзей одним файлом. */
+    fun exportJson(): String = org.json.JSONObject()
+        .put("app", "splitbill")
+        .put("version", 1)
+        .put("friends", JSONArray(friends))
+        .put("history", JSONArray(history.map { it.toJson() }))
+        .toString(1)
+
+    /** Добавляет из файла расчёты, которых ещё нет. Возвращает их число. Бросает исключение, если файл не наш. */
+    fun importJson(text: String): Int {
+        val root = org.json.JSONObject(text)
+        require(root.optString("app") == "splitbill") { "not ours" }
+        val list = root.getJSONArray("history")
+        val known = history.map { it.id }.toSet()
+        val added = (0 until list.length()).mapNotNull { i ->
+            runCatching { Meeting.fromJson(list.getJSONObject(i)) }.getOrNull()
+        }.filter { it.id !in known && !it.isEmpty }
+        root.optJSONArray("friends")?.let { a -> (0 until a.length()).forEach { rememberFriend(a.getString(it).take(60)) } }
+        if (added.isNotEmpty()) {
+            history = (history + added).sortedByDescending { it.created }
+            save()
+        }
+        return added.size
     }
 
     fun chooseTheme(mode: ThemeMode) {

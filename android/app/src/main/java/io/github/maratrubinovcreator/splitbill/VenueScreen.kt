@@ -49,6 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+private val TIPS = listOf(5, 10, 15)
+
+private fun tipOf(base: Int, percent: Int): Int = ((base.toLong() * percent + 50) / 100).toInt()
+
+/** Какой из быстрых процентов чаевых даёт разницу заведения (если это он). */
+private fun tipPercent(venue: Venue): Int? =
+    if (venue.adjust == 0) null else TIPS.firstOrNull { tipOf(venue.base, it) == venue.adjust }
+
 /** [done] получает сохранённое заведение или null, если пользователь вышел без сохранения. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,10 +66,26 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, others: Long, done: (Ven
     val initialAmount = remember(draft) { if (draft.venue.amount == 0) "" else formatPlain(draft.venue.amount) }
     var amount by remember(draft) { mutableStateOf(initialAmount) }
     var leaving by remember(draft) { mutableStateOf(false) }
+    var pct by remember(draft) { mutableStateOf(tipPercent(draft.venue)) }
+    var totalText by remember(draft) {
+        mutableStateOf(if (draft.venue.adjust != 0 && tipPercent(draft.venue) == null) formatPlain(draft.venue.total) else "")
+    }
     var editing by remember(draft) { mutableStateOf<Int?>(null) } // -1 — новая позиция
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val changed = draft.imported || venue != draft.venue || amount != initialAmount
+    // Сумма до чаевых и скидок: по позициям или введённая.
+    val baseNow: Int? = when {
+        venue.items.isNotEmpty() -> itemsTotal(venue.items)
+        venue.mode == SplitMode.equal -> parseAmount(amount)
+        else -> null
+    }
+    val typedTotal = parseAmount(totalText)
+    val adjustNow: Int =
+        if (baseNow == null) 0
+        else if (pct != null) tipOf(baseNow, pct!!)
+        else if (typedTotal != null) typedTotal - baseNow
+        else 0
+    val changed = draft.imported || venue != draft.venue || amount != initialAmount || adjustNow != draft.venue.adjust
     val leave = { if (changed) leaving = true else done(null) }
     BackHandler { leave() }
 
@@ -78,7 +102,9 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, others: Long, done: (Ven
         val equal = venue.mode == SplitMode.equal
         when {
             equal && total == null -> warn("Введите сумму чека")
-            others + (total ?: 0) > MAX_TOTAL -> warn("Сумма всего расчёта не может быть больше 10\u00A0000\u00A0000\u00A0₽")
+            totalText.isNotBlank() && pct == null && typedTotal == null -> warn("Итог по чеку: введите число больше нуля")
+            (total ?: 0) + adjustNow <= 0 && total != null -> warn("Итог по чеку должен быть больше нуля")
+            others + (total ?: 0) + adjustNow > MAX_TOTAL -> warn("Сумма всего расчёта не может быть больше 10\u00A0000\u00A0000\u00A0₽")
             equal && venue.present.isEmpty() -> warn("Отметьте, кто присутствовал")
             !equal && venue.items.isEmpty() -> warn("Добавьте хотя бы одну позицию")
             !equal && venue.items.any { it.eaters.isEmpty() } ->
@@ -86,6 +112,7 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, others: Long, done: (Ven
             else -> done(venue.copy(
                 name = capitalize(venue.name.trim()).ifEmpty { "Заведение" },
                 amount = total?.toInt() ?: 0,
+                adjust = adjustNow,
             ))
         }
     }
@@ -178,6 +205,32 @@ fun VenueScreen(people: Map<Int, String>, draft: Draft, others: Long, done: (Ven
                     }
                 }
                 item { BigOutlinedButton("Добавить позицию") { editing = -1 } }
+            }
+            item {
+                Section {
+                    Text("Чаевые и итог по чеку", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = pct == null && totalText.isBlank(),
+                            onClick = { pct = null; totalText = "" },
+                            label = { Text("Без чаевых") },
+                        )
+                        for (p in TIPS) FilterChip(
+                            selected = pct == p,
+                            onClick = { pct = p; totalText = "" },
+                            label = { Text("$p%") },
+                        )
+                    }
+                    Field(totalText, { totalText = it; pct = null }, "Итог по чеку, если отличается", number = true)
+                    Muted(
+                        when {
+                            baseNow == null || adjustNow == 0 ->
+                                "Если в чеке есть чаевые, скидка или округление, укажите итог: разница разделится между участниками."
+                            adjustNow > 0 -> "Чаевые и разница: +${formatAmount(adjustNow)}. Делятся пропорционально долям."
+                            else -> "Скидка: ${formatAmount(-adjustNow)}. Делится пропорционально долям."
+                        },
+                    )
+                }
             }
             item { Box(Modifier.padding(top = 12.dp, bottom = 16.dp)) { BigButton("Сохранить", onClick = ::save) } }
         }

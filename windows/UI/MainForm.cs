@@ -212,6 +212,11 @@ namespace SplitBill
                     {
                         AccessibleName = "Убрать " + p.Value, Size = new Size(Ui.S(30), Ui.S(34)),
                     }))), Muted("Нажмите на имя, чтобы изменить его."));
+            var suggestions = store.Friends.Where(f => !Meeting.People.Values.Any(n =>
+                string.Equals(n, f, StringComparison.CurrentCultureIgnoreCase))).ToList();
+            if (suggestions.Count > 0)
+                card.Add(Muted("Постоянные участники:"), new Wrap(suggestions.Select(f =>
+                    (Control)new Btn(colors, "+ " + f, Look.Chip, () => AddNamed(f)))));
             content.Add(card, Heading("Заведения"));
 
             foreach (var v in venues)
@@ -237,7 +242,29 @@ namespace SplitBill
             var transfers = Calc.SettleDirect(venues);
             if (transfers.Count == 0) total.Add(Body("Переводы не нужны"));
             foreach (var t in transfers)
-                total.Add(Amount(people[t.From] + " → " + people[t.To], t.Amount, Ui.Medium));
+            {
+                var transfer = t;
+                var done = Meeting.IsPaid(t);
+                total.Add(new Line(
+                    new Btn(colors, (done ? "✓ " : "") + people[t.From] + " → " + people[t.To], Look.Plain,
+                        () => Change(() => Meeting.TogglePaid(transfer)))
+                    {
+                        AccessibleName = (done ? "Перевод сделан: " : "Отметить перевод сделанным: ") + people[t.From] + " → " + people[t.To],
+                        Selected = done,
+                    },
+                    new Pill(Calc.Format(t.Amount), Ui.Medium, colors.Tint, colors.Text)));
+            }
+            if (transfers.Count > 0)
+            {
+                var left = transfers.Where(t => !Meeting.IsPaid(t)).Sum(t => t.Amount);
+                total.Add(Muted(left == 0 ? "Все переводы сделаны" : "Осталось перевести: " + Calc.Format(left)
+                    + "\nНажмите на перевод, чтобы отметить его сделанным."),
+                    Buttons(new Btn(colors, "Копировать итог", Look.Outlined, () =>
+                    {
+                        Clipboard.SetText(Calc.ShareText(Meeting, store.MyName, store.Requisites));
+                        Say("Итог скопирован: вставьте его в мессенджер");
+                    })));
+            }
             total.Add(new Panel { Height = Ui.S(1), BackColor = colors.Line }, Heading("Кто сколько потратил"));
             foreach (var p in people)
             {
@@ -315,6 +342,15 @@ namespace SplitBill
             if (name.Length == 0) return;
             if (IsTaken(name)) { Say("Участник с таким именем уже есть"); return; }
             nameField.Box.Text = "";
+            AddNamed(name);
+        }
+
+        void AddNamed(string raw)
+        {
+            var name = Calc.Capitalize(raw.Trim());
+            if (name.Length == 0) return;
+            if (IsTaken(name)) { Say("Участник с таким именем уже есть"); return; }
+            store.RememberFriend(name);
             Change(() => Meeting.People[Meeting.NextId++] = name);
         }
 
@@ -484,6 +520,31 @@ namespace SplitBill
                 {
                     Selected = (int)store.Theme == i,
                 })));
+            var mine = Card();
+            var myName = new Field(colors, "Моё имя", store.MyName);
+            var requisites = new Field(colors, "Телефон или карта для переводов", store.Requisites);
+            mine.Add(Heading("Мои реквизиты"), myName, requisites,
+                Muted("Добавляются в итог, который вы отправляете друзьям. Хранятся только на этом компьютере."),
+                Buttons(new Btn(colors, "Сохранить", Look.Filled, () =>
+                {
+                    store.SetMyDetails(myName.Box.Text, requisites.Box.Text);
+                    Say("Реквизиты сохранены");
+                })));
+            var friends = Card();
+            friends.Add(Heading("Постоянные участники"));
+            if (store.Friends.Count == 0) friends.Add(Muted("Список пополняется сам, когда вы добавляете участников в расчёт."));
+            foreach (var f in store.Friends.ToList())
+            {
+                var friend = f;
+                friends.Add(new Line(new Text(friend, Ui.Medium, colors.Text),
+                    new Btn(colors, "Убрать", Look.Plain, () => Later(() => store.ForgetFriend(friend)))
+                    { AccessibleName = "Убрать из списка: " + friend }));
+            }
+            var backup = Card();
+            backup.Add(Heading("Резервная копия"),
+                Muted("Вся история и список постоянных участников одним файлом: для переноса на другой компьютер или телефон."),
+                Buttons(new Btn(colors, "Сохранить историю в файл", Look.Outlined, ExportHistory),
+                    new Btn(colors, "Загрузить историю из файла", Look.Outlined, ImportHistory)));
             var card = Card();
             card.Add(Heading("Обновление"), Body("Установлена сборка " + UpdateInfo.Current));
             if (status.Length > 0) card.Add(Body(status));
@@ -491,7 +552,37 @@ namespace SplitBill
                 ? new Btn(colors, "Проверить обновления", Look.Filled, CheckUpdate) { Enabled = !busy }
                 : new Btn(colors, "Установить обновление", Look.Filled, Install) { Enabled = !busy };
             card.Add(Buttons(button));
-            content.Add(theme, card);
+            content.Add(mine, friends, backup, theme, card);
+        }
+
+        void ExportHistory()
+        {
+            using (var dialog = new SaveFileDialog { FileName = "splitbill-history.json", Filter = "Копия истории (*.json)|*.json" })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    File.WriteAllText(dialog.FileName, store.ExportJson(), new UTF8Encoding(false));
+                    Say("История сохранена в файл");
+                }
+                catch (Exception) { Say("Не удалось сохранить файл"); }
+            }
+        }
+
+        void ImportHistory()
+        {
+            using (var dialog = new OpenFileDialog { Filter = "Копия истории (*.json)|*.json|Все файлы|*.*" })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    if (new FileInfo(dialog.FileName).Length > 20000000) throw new FormatException("large");
+                    var added = store.ImportJson(File.ReadAllText(dialog.FileName, Encoding.UTF8));
+                    Later(() => { });
+                    Say(added == 0 ? "Новых расчётов в файле нет" : "Добавлено расчётов: " + added);
+                }
+                catch (Exception) { Say("Не удалось прочитать файл: это не копия истории «Кто кому должен»"); }
+            }
         }
 
         async void Install()

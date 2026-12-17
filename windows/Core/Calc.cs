@@ -32,6 +32,8 @@ namespace SplitBill
         public int Amount; // сумма чека при делении поровну
         public HashSet<int> Present = new HashSet<int>();
         public List<Item> Items = new List<Item>();
+        /// Разница между чеком и суммой позиций: чаевые или округление (плюс), скидка (минус).
+        public int Adjust;
 
         public Venue(string name, int payer)
         {
@@ -39,9 +41,16 @@ namespace SplitBill
             Payer = payer;
         }
 
-        public int Total
+        /// Сумма по позициям или введённая сумма чека, без чаевых и скидок.
+        public int Base
         {
             get { return Mode == SplitMode.equal ? Amount : Calc.ItemsTotal(Items); }
+        }
+
+        /// Сколько заплатил тот, кто платил по чеку.
+        public int Total
+        {
+            get { return Math.Max(0, Base + Adjust); }
         }
 
         public Venue Copy()
@@ -50,6 +59,7 @@ namespace SplitBill
             {
                 Mode = Mode,
                 Amount = Amount,
+                Adjust = Adjust,
                 Present = new HashSet<int>(Present),
                 Items = Items.Select(i => new Item(i.Name, i.Price, i.Eaters)).ToList(),
             };
@@ -88,10 +98,11 @@ namespace SplitBill
             {
                 var part = new VenuePart { Venue = venue.Name };
                 int value;
+                var own = BaseShares(venue);
                 if (venue.Mode == SplitMode.equal)
                 {
-                    if (Shares(venue).TryGetValue(id, out value))
-                        part.Lines.Add(Tuple.Create(label("Чек поровну", venue.Total, venue.Present.Count), value));
+                    if (own.TryGetValue(id, out value))
+                        part.Lines.Add(Tuple.Create(label("Чек поровну", venue.Base, venue.Present.Count), value));
                 }
                 else
                 {
@@ -103,6 +114,12 @@ namespace SplitBill
                             part.Lines.Add(Tuple.Create(label(item.Name, item.Price, item.Eaters.Count), value));
                     }
                 }
+                int mine, full;
+                own.TryGetValue(id, out mine);
+                Shares(venue).TryGetValue(id, out full);
+                var extra = full - mine;
+                if (part.Lines.Count > 0 && extra != 0)
+                    part.Lines.Add(Tuple.Create(extra > 0 ? "Чаевые и разница по чеку" : "Скидка", extra));
                 if (part.Lines.Count > 0) result.Add(part);
             }
             return result;
@@ -136,8 +153,29 @@ namespace SplitBill
             return result;
         }
 
-        /// Доли людей в чеке одного заведения.
+        /// Доли людей в чеке одного заведения. Чаевые и скидка делятся пропорционально долям.
         public static SortedDictionary<int, int> Shares(Venue venue)
+        {
+            var own = BaseShares(venue);
+            return venue.Adjust == 0 ? own : ScaleShares(own, venue.Total);
+        }
+
+        /// Растягивает доли так, чтобы их сумма стала target. Остаток достаётся тем, у кого дробный хвост больше.
+        public static SortedDictionary<int, int> ScaleShares(SortedDictionary<int, int> own, int target)
+        {
+            long sum = own.Values.Sum(v => (long)v);
+            if (sum == 0) return own;
+            var result = new SortedDictionary<int, int>();
+            foreach (var p in own) result[p.Key] = (int)(p.Value * (long)target / sum);
+            var rest = target - result.Values.Sum();
+            var order = own.Keys.OrderByDescending(k => own[k] * (long)target % sum).ThenBy(k => k).ToList();
+            for (var i = 0; rest > 0 && order.Count > 0; i++, rest--)
+                result[order[i % order.Count]]++;
+            return result;
+        }
+
+        /// Доли людей по ценам позиций, без чаевых и скидок.
+        public static SortedDictionary<int, int> BaseShares(Venue venue)
         {
             if (venue.Mode == SplitMode.equal) return Split(venue.Amount, venue.Present);
             var result = new SortedDictionary<int, int>();
@@ -172,6 +210,31 @@ namespace SplitBill
                     ? new Transfer(d.Key.Item1, d.Key.Item2, d.Value)
                     : new Transfer(d.Key.Item2, d.Key.Item1, -d.Value))
                 .OrderBy(t => t.From).ThenBy(t => t.To).ToList();
+        }
+
+        /// Текст итога для отправки в мессенджер.
+        public static string ShareText(Meeting meeting, string myName, string requisites)
+        {
+            var transfers = SettleDirect(meeting.Venues);
+            var left = transfers.Where(t => !meeting.IsPaid(t)).ToList();
+            var text = new System.Text.StringBuilder(meeting.Name).Append('\n');
+            if (transfers.Count == 0) text.Append("Переводы не нужны\n");
+            foreach (var t in transfers)
+            {
+                var done = meeting.IsPaid(t);
+                text.Append(done ? "✓ " : "• ")
+                    .Append(meeting.People[t.From]).Append(" → ").Append(meeting.People[t.To])
+                    .Append(": ").Append(Format(t.Amount))
+                    .Append(done ? " (переведено)" : "").Append('\n');
+            }
+            if (transfers.Count > 0)
+                text.Append(left.Count == 0 ? "Все переводы сделаны" : "Осталось перевести: " + Format(left.Sum(t => t.Amount)));
+            var me = (myName ?? "").Trim();
+            var req = (requisites ?? "").Trim();
+            if (req.Length > 0 && left.Any(t => me.Length == 0
+                    || string.Equals(meeting.People[t.To], me, StringComparison.CurrentCultureIgnoreCase)))
+                text.Append("\nРеквизиты для перевода").Append(me.Length > 0 ? " (" + me + ")" : "").Append(": ").Append(req);
+            return text.ToString().Trim();
         }
 
         /// "1500", "1500,5", "99.90" -> сотые доли. null, если это не число.

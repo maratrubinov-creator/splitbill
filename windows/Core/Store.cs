@@ -17,6 +17,9 @@ namespace SplitBill
         public List<Meeting> History = new List<Meeting>();
         public Meeting Current;
         public ThemeMode Theme = ThemeMode.system;
+        public List<string> Friends = new List<string>();
+        public string MyName = "";
+        public string Requisites = "";
         /// Копия истории, часть которой не удалось прочитать.
         public string Backup;
 
@@ -59,6 +62,10 @@ namespace SplitBill
                     ThemeMode theme;
                     if (map.TryGetValue(prefix + "theme", out value) && Enum.TryParse((string)value, out theme))
                         Theme = theme;
+                    if (!old && map.TryGetValue("friends", out value))
+                        Friends = ((IEnumerable)value).Cast<object>().Select(o => (string)o).ToList();
+                    if (!old && map.TryGetValue("my_name", out value)) MyName = value as string ?? "";
+                    if (!old && map.TryGetValue("requisites", out value)) Requisites = value as string ?? "";
                     if (map.TryGetValue(prefix + "current", out value)) currentId = value as string;
                     if (map.TryGetValue(prefix + "history_broken", out value)) Backup = value as string;
                     if (map.TryGetValue(prefix + "history", out value)) LoadHistory((string)value);
@@ -121,6 +128,74 @@ namespace SplitBill
             Save();
         }
 
+        /// Запоминает имя, чтобы потом добавлять друга в расчёт одним нажатием.
+        public void RememberFriend(string name)
+        {
+            if (Friends.Any(f => string.Equals(f, name, StringComparison.CurrentCultureIgnoreCase))) return;
+            Friends.Add(name);
+            Friends = Friends.OrderBy(f => f.ToLower()).ToList();
+            Save();
+        }
+
+        public void ForgetFriend(string name)
+        {
+            Friends.Remove(name);
+            Save();
+        }
+
+        public void SetMyDetails(string name, string details)
+        {
+            MyName = (name ?? "").Trim();
+            Requisites = (details ?? "").Trim();
+            if (MyName.Length > 60) MyName = MyName.Substring(0, 60);
+            if (Requisites.Length > 200) Requisites = Requisites.Substring(0, 200);
+            Save();
+        }
+
+        /// Вся история и список друзей одним файлом.
+        public string ExportJson()
+        {
+            return Json().Serialize(new Dictionary<string, object>
+            {
+                {"app", "splitbill"},
+                {"version", 1},
+                {"friends", Friends.ToArray()},
+                {"history", History.Select(m => m.ToJson()).ToArray()},
+            });
+        }
+
+        /// Добавляет из файла расчёты, которых ещё нет. Возвращает их число. Бросает исключение, если файл не наш.
+        public int ImportJson(string text)
+        {
+            var root = (IDictionary<string, object>)Json().DeserializeObject(text);
+            if ((string)root["app"] != "splitbill") throw new FormatException("not ours");
+            var known = new HashSet<string>(History.Select(m => m.Id));
+            var added = new List<Meeting>();
+            foreach (var item in (IEnumerable)root["history"])
+            {
+                try
+                {
+                    var meeting = Meeting.FromJson(item);
+                    if (!known.Contains(meeting.Id) && !meeting.IsEmpty) added.Add(meeting);
+                }
+                catch (Exception) { }
+            }
+            object friends;
+            if (root.TryGetValue("friends", out friends))
+                foreach (var f in (IEnumerable)friends)
+                {
+                    var name = (string)f;
+                    if (name.Length > 60) name = name.Substring(0, 60);
+                    if (!Friends.Any(x => string.Equals(x, name, StringComparison.CurrentCultureIgnoreCase)))
+                        Friends.Add(name);
+                }
+            Friends = Friends.OrderBy(f => f.ToLower()).ToList();
+            History.AddRange(added);
+            History = History.OrderByDescending(m => m.Created).ToList();
+            Save();
+            return added.Count;
+        }
+
         public void SetTheme(ThemeMode theme)
         {
             Theme = theme;
@@ -135,6 +210,9 @@ namespace SplitBill
                 {"theme", Theme.ToString()},
                 {"current", Current.Id},
                 {"history", Json().Serialize(History.Select(m => m.ToJson()).ToArray())},
+                {"friends", Friends.ToArray()},
+                {"my_name", MyName},
+                {"requisites", Requisites},
             };
             if (Backup != null) data["history_broken"] = Backup;
             Directory.CreateDirectory(Path.GetDirectoryName(file));

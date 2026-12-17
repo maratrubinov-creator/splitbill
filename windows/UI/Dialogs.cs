@@ -174,7 +174,9 @@ namespace SplitBill
         readonly string initial;
         Field name, amount;
         Dropdown payer;
-        string amountText;
+        string amountText, totalText = "";
+        int? pct;
+        static readonly int[] Tips = { 5, 10, 15 };
         bool saved;
         public Venue Result;
 
@@ -187,6 +189,8 @@ namespace SplitBill
             this.others = others;
             venue = source.Copy();
             amountText = venue.Amount == 0 ? "" : Calc.FormatPlain(venue.Amount);
+            pct = venue.Adjust == 0 ? null : TipPercent(venue.Base, venue.Adjust);
+            if (venue.Adjust != 0 && pct == null) totalText = Calc.FormatPlain(venue.Total);
             initial = Snapshot();
             MinimumSize = new Size(Ui.S(420), Ui.S(420));
             scroller = new Scroller(colors);
@@ -205,12 +209,36 @@ namespace SplitBill
             scroller.Arrange();
         }
 
+        static int TipOf(int basis, int percent) { return (int)(((long)basis * percent + 50) / 100); }
+
+        static int? TipPercent(int basis, int adjust)
+        {
+            foreach (var p in Tips) if (TipOf(basis, p) == adjust) return p;
+            return null;
+        }
+
+        /// Сумма до чаевых и скидок: по позициям или введённая сумма чека.
+        int? BaseNow()
+        {
+            if (venue.Items.Count > 0) return Calc.ItemsTotal(venue.Items);
+            return venue.Mode == SplitMode.equal ? Calc.ParseAmount(amountText) : null;
+        }
+
+        int AdjustNow()
+        {
+            var basis = BaseNow();
+            if (basis == null) return 0;
+            if (pct != null) return TipOf(basis.Value, pct.Value);
+            var typed = Calc.ParseAmount(totalText);
+            return typed == null ? 0 : typed.Value - basis.Value;
+        }
+
         /// Всё введённое одной строкой, чтобы заметить изменения.
         string Snapshot()
         {
             var parts = new List<string>
             {
-                venue.Name, amountText, venue.Payer.ToString(), venue.Mode.ToString(),
+                venue.Name, amountText, totalText, pct.ToString(), venue.Payer.ToString(), venue.Mode.ToString(),
                 string.Join(",", venue.Present.OrderBy(i => i)),
             };
             parts.AddRange(venue.Items.Select(i =>
@@ -333,8 +361,36 @@ namespace SplitBill
                     new Btn(Colors, "Добавить позицию", Look.Outlined, () => EditItem(null)),
                 }));
             }
+            AddTips(content);
             content.ResumeLayout(false);
             scroller.Arrange();
+        }
+
+        void AddTips(Stack content)
+        {
+            var card = new Stack { Fill = Colors.Card, Padding = new Padding(Ui.S(14)) };
+            var chips = new List<Control>
+            {
+                new Btn(Colors, "Без чаевых", Look.Chip, () => Later(() => { pct = null; totalText = ""; }))
+                    { Selected = pct == null && totalText.Trim().Length == 0 },
+            };
+            foreach (var p in Tips)
+            {
+                var percent = p;
+                chips.Add(new Btn(Colors, percent + "%", Look.Chip, () => Later(() => { pct = percent; totalText = ""; }))
+                    { Selected = pct == percent });
+            }
+            var total = new Field(Colors, "Итог по чеку, если отличается", totalText);
+            total.Box.TextChanged += (s, e) => { totalText = total.Box.Text; pct = null; };
+            var adjust = AdjustNow();
+            string note;
+            if (BaseNow() == null || adjust == 0)
+                note = "Если в чеке есть чаевые, скидка или округление, укажите итог: разница разделится между участниками.";
+            else if (adjust > 0) note = "Чаевые и разница: +" + Calc.Format(adjust) + ". Делятся пропорционально долям.";
+            else note = "Скидка: " + Calc.Format(-adjust) + ". Делится пропорционально долям.";
+            card.Add(new Text("Чаевые и итог по чеку", Ui.Medium, Colors.Text), new Wrap(chips), total,
+                new Text(note, Ui.Small, Colors.Muted));
+            content.Add(card);
         }
 
         void EditItem(Item current)
@@ -361,7 +417,14 @@ namespace SplitBill
             long? total = venue.Items.Count > 0 ? venue.Items.Sum(i => (long)i.Price) : (long?)Calc.ParseAmount(amountText);
             var equal = venue.Mode == SplitMode.equal;
             if (equal && total == null) { Warn("Введите сумму чека"); return; }
-            if (others + (total ?? 0) > Calc.MaxTotal)
+            if (totalText.Trim().Length > 0 && pct == null && Calc.ParseAmount(totalText) == null)
+            {
+                Warn("Итог по чеку: введите число больше нуля");
+                return;
+            }
+            var adjust = AdjustNow();
+            if (total != null && total.Value + adjust <= 0) { Warn("Итог по чеку должен быть больше нуля"); return; }
+            if (others + (total ?? 0) + adjust > Calc.MaxTotal)
             {
                 Warn("Сумма всего расчёта не может быть больше 10\u00A0000\u00A0000\u00A0₽");
                 return;
@@ -376,6 +439,7 @@ namespace SplitBill
             var title = Calc.Capitalize(venue.Name.Trim());
             venue.Name = title.Length == 0 ? "Заведение" : title;
             venue.Amount = (int)(total ?? 0);
+            venue.Adjust = adjust;
             Result = venue;
             saved = true;
             DialogResult = DialogResult.OK;

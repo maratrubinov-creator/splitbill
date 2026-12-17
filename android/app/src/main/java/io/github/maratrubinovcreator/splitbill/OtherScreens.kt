@@ -1,6 +1,9 @@
 // Разделы «История» и «Настройки».
 package io.github.maratrubinovcreator.splitbill
 
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -95,6 +98,42 @@ fun SettingsScreen(store: Store, modifier: Modifier, update: Update?, found: (Up
     var status by remember { mutableStateOf(update?.let { "Доступна сборка ${it.build}" }.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
 
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(store.exportJson().toByteArray()) }
+                }.isSuccess
+            }
+            say(if (ok) "История сохранена в файл" else "Не удалось сохранить файл")
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)!!.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            out.write(buffer, 0, count)
+                            if (out.size() > 20_000_000) throw IllegalArgumentException("large")
+                        }
+                        out.toString("UTF-8")
+                    }
+                }
+                val added = store.importJson(text)
+                say(if (added == 0) "Новых расчётов в файле нет" else "Добавлено расчётов: $added")
+            } catch (e: Exception) {
+                say("Не удалось прочитать файл: это не копия истории «Кто кому должен»")
+            }
+        }
+    }
+
     fun check() {
         busy = true
         status = "Проверяю…"
@@ -123,6 +162,35 @@ fun SettingsScreen(store: Store, modifier: Modifier, update: Update?, found: (Up
                         say("Копия в буфере обмена")
                     }
                 }
+            }
+        }
+        item {
+            Section {
+                Text("Мои реквизиты", style = MaterialTheme.typography.titleLarge)
+                Field(store.myName, { store.setMyDetails(it, store.requisites) }, "Моё имя",
+                    capitalization = KeyboardCapitalization.Words)
+                Field(store.requisites, { store.setMyDetails(store.myName, it) }, "Телефон или карта для переводов")
+                Muted("Добавляются в итог, который вы отправляете друзьям. Хранятся только на этом устройстве.")
+            }
+        }
+        item {
+            Section {
+                Text("Постоянные участники", style = MaterialTheme.typography.titleLarge)
+                if (store.friends.isEmpty()) Muted("Список пополняется сам, когда вы добавляете участников в расчёт.")
+                for (friend in store.friends) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(friend, Modifier.weight(1f))
+                        IconButton({ store.forgetFriend(friend) }) { Icon(Icons.Filled.Delete, "Убрать из списка: $friend") }
+                    }
+                }
+            }
+        }
+        item {
+            Section {
+                Text("Резервная копия", style = MaterialTheme.typography.titleLarge)
+                Muted("Вся история и список постоянных участников одним файлом: для переноса на другой телефон или компьютер.")
+                BigOutlinedButton("Сохранить историю в файл") { exporter.launch("splitbill-history.json") }
+                BigOutlinedButton("Загрузить историю из файла") { importer.launch(arrayOf("*/*")) }
             }
         }
         item {

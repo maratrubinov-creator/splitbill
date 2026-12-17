@@ -4,6 +4,12 @@ package io.github.maratrubinovcreator.splitbill
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import android.content.Context
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.AssistChip
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,11 +120,16 @@ fun CalcScreen(
     fun isTaken(value: String, except: Int? = null) =
         people.any { it.key != except && it.value.equals(value, ignoreCase = true) }
 
-    fun addPerson() {
-        val value = capitalize(name.trim())
+    fun addNamed(raw: String) {
+        val value = capitalize(raw.trim())
         if (value.isEmpty()) return
         if (isTaken(value)) return say("Участник с таким именем уже есть")
         store.update { it.copy(people = it.people + (it.nextId to value), nextId = it.nextId + 1) }
+        store.rememberFriend(value)
+    }
+
+    fun addPerson() {
+        addNamed(name)
         name = ""
     }
 
@@ -184,6 +195,15 @@ fun CalcScreen(
                         }
                     }
                     if (people.isNotEmpty()) Muted("Нажмите на имя, чтобы изменить его.")
+                    val suggestions = store.friends.filter { f -> people.none { it.value.equals(f, ignoreCase = true) } }
+                    if (suggestions.isNotEmpty()) {
+                        Muted("Постоянные участники:")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (friend in suggestions) {
+                                AssistChip(onClick = { addNamed(friend) }, label = { Text("+ $friend") })
+                            }
+                        }
+                    }
                 }
             }
             item { Heading("Заведения") }
@@ -228,7 +248,17 @@ fun CalcScreen(
                         val transfers = settleDirect(meeting.venues)
                         if (transfers.isEmpty()) Text("Переводы не нужны")
                         for (t in transfers) {
-                            AmountRow("${people[t.from]} → ${people[t.to]}", t.amount, titles.titleMedium)
+                            TransferRow("${people[t.from]} → ${people[t.to]}", t.amount, meeting.isPaid(t)) {
+                                store.update { it.togglePaid(t) }
+                            }
+                        }
+                        if (transfers.isNotEmpty()) {
+                            val left = transfers.filter { !meeting.isPaid(it) }
+                            Muted(if (left.isEmpty()) "Все переводы сделаны"
+                            else "Осталось перевести: ${formatAmount(left.sumOf { it.amount })}")
+                            BigOutlinedButton("Поделиться итогом") {
+                                shareTotals(context, shareText(meeting, store.myName, store.requisites))
+                            }
                         }
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         Text("Кто сколько потратил", style = titles.titleMedium)
@@ -296,6 +326,28 @@ fun CalcScreen(
             titling = false
             store.update { it.copy(title = capitalize(text.trim())) }
         }
+    }
+}
+
+private fun shareTotals(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, "Поделиться итогом").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Перевод с отметкой «сделан»: сделанные зачёркнуты. */
+@Composable
+private fun TransferRow(label: String, amount: Int, paid: Boolean, onToggle: () -> Unit) {
+    val style = MaterialTheme.typography.titleMedium
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label,
+            style = style.copy(textDecoration = if (paid) TextDecoration.LineThrough else null),
+            modifier = Modifier.weight(1f))
+        AmountPill(amount, style)
+        Checkbox(
+            checked = paid,
+            onCheckedChange = { onToggle() },
+            modifier = Modifier.semantics { contentDescription = "Перевод сделан: $label" },
+        )
     }
 }
 

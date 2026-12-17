@@ -97,4 +97,50 @@ class LogicTest {
         assertEquals(Int.MAX_VALUE, itemsTotal(items))
         assertTrue(items.sumOf { it.price.toLong() } > MAX_TOTAL)
     }
+
+    @Test
+    fun tipIsSharedProportionally() {
+        val venue = Venue("Бар", 0, SplitMode.items,
+            items = listOf(Item("a", 30000, setOf(0)), Item("b", 10000, setOf(1))), adjust = 4000)
+        assertEquals(44000, venue.total)
+        assertEquals(mapOf(0 to 33000, 1 to 11000), shares(venue))
+    }
+
+    @Test
+    fun adjustedSharesAlwaysAddUpToTotal() {
+        for (adjust in listOf(1, 7, 100, -1, -333)) {
+            val venue = Venue("x", 0, amount = 1000, present = setOf(0, 1, 2), adjust = adjust)
+            assertEquals(venue.total, shares(venue).values.sum())
+        }
+    }
+
+    @Test
+    fun discountAndTipAppearInReport() {
+        val tip = Venue("Бар", 0, amount = 10000, present = setOf(0, 1), adjust = 1000)
+        val discount = Venue("Кафе", 0, amount = 10000, present = setOf(0, 1), adjust = -2000)
+        assertEquals(5500, personReport(listOf(tip), 1).single().total)
+        assertEquals("Чаевые и разница по чеку", personReport(listOf(tip), 1).single().lines.last().first)
+        assertEquals(4000, personReport(listOf(discount), 1).single().total)
+        assertEquals("Скидка", personReport(listOf(discount), 1).single().lines.last().first)
+    }
+
+    @Test
+    fun paidTransfersAndShareText() {
+        val meeting = Meeting(
+            id = "1", created = "2026-12-14T10:00:00.000",
+            people = mapOf(0 to "Саша", 1 to "Паша"),
+            venues = listOf(Venue("Бар", 0, amount = 100000, present = setOf(0, 1))),
+        )
+        val transfer = settleDirect(meeting.venues).single()
+        val text = shareText(meeting, "Саша", "+7 900 000-00-00")
+        assertTrue(text.contains("• Паша → Саша: ${formatAmount(50000)}"))
+        assertTrue(text.contains("Реквизиты для перевода (Саша): +7 900 000-00-00"))
+        val done = meeting.togglePaid(transfer)
+        assertTrue(done.isPaid(transfer))
+        val doneText = shareText(done, "Саша", "+7 900 000-00-00")
+        assertTrue(doneText.contains("✓ Паша → Саша"))
+        assertTrue(doneText.contains("Все переводы сделаны"))
+        assertTrue(!doneText.contains("Реквизиты"))
+        assertTrue(!done.togglePaid(transfer).isPaid(transfer))
+    }
 }
