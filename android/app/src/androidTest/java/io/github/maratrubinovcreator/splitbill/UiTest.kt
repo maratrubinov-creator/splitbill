@@ -75,6 +75,7 @@ class UiTest {
             shot("4-history")
             rule.onNodeWithText("Настройки").performClick()
             shot("5-settings")
+            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Тёмная"))
             rule.onNodeWithText("Тёмная").performClick()
             rule.onNodeWithText("Расчёт").performClick()
             shot("6-calc-dark")
