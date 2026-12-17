@@ -47,6 +47,51 @@ namespace SplitBill
         }
     }
 
+    /// Окно с вопросом или сообщением в цветах приложения (вместо системного MessageBox).
+    public class MessageDialog : Dialog
+    {
+        public MessageDialog(Palette colors, string title, string text, string yes, string no)
+            : base(colors, title, 420, 160)
+        {
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            var width = Ui.S(420) - Ui.S(40);
+            var height = TextRenderer.MeasureText(text, Ui.Body, new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            ClientSize = new Size(Ui.S(420), height + Ui.S(40) + Ui.S(62));
+            Controls.Add(new Label
+            {
+                Text = text, Font = Ui.Body, ForeColor = colors.Text, BackColor = colors.Back, UseMnemonic = false,
+                Bounds = new Rectangle(Ui.S(20), Ui.S(20), width, height + Ui.S(4)),
+            });
+            var ok = new Btn(colors, yes, Look.Filled, null) { DialogResult = DialogResult.OK };
+            var buttons = new List<Btn>();
+            if (no != null)
+            {
+                var cancel = new Btn(colors, no, Look.Outlined, null) { DialogResult = DialogResult.Cancel };
+                buttons.Add(cancel);
+                CancelButton = cancel;
+            }
+            buttons.Add(ok);
+            Controls.Add(Buttons(buttons.ToArray()));
+            AcceptButton = ok;
+        }
+    }
+
+    public static class Msg
+    {
+        public static bool Ask(IWin32Window owner, Palette colors, string title, string text, string yes, string no)
+        {
+            using (var dialog = new MessageDialog(colors, title, text, yes, no))
+                return dialog.ShowDialog(owner) == DialogResult.OK;
+        }
+
+        public static void Say(IWin32Window owner, Palette colors, string title, string text)
+        {
+            using (var dialog = new MessageDialog(colors, title, text, "OK", null))
+                dialog.ShowDialog(owner);
+        }
+    }
+
     public class NameDialog : Dialog
     {
         readonly Field field;
@@ -128,7 +173,7 @@ namespace SplitBill
         readonly Scroller scroller;
         readonly string initial;
         Field name, amount;
-        ComboBox payer;
+        Dropdown payer;
         string amountText;
         bool saved;
         public Venue Result;
@@ -213,16 +258,10 @@ namespace SplitBill
 
             name = new Field(Colors, "Название", venue.Name);
             name.Box.TextChanged += (s, e) => venue.Name = name.Box.Text;
-            payer = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-                BackColor = Colors.Field, ForeColor = Colors.Text, Font = Ui.Body,
-                AccessibleName = "Кто платил по чеку",
-            };
             var ids = people.Keys.ToList();
-            foreach (var id in ids) payer.Items.Add(people[id]);
-            payer.SelectedIndex = Math.Max(0, ids.IndexOf(venue.Payer));
-            payer.SelectedIndexChanged += (s, e) => venue.Payer = ids[payer.SelectedIndex];
+            payer = new Dropdown(Colors, "Кто платил по чеку", ids.Select(id => people[id]).ToList(),
+                Math.Max(0, ids.IndexOf(venue.Payer)));
+            payer.Changed += index => venue.Payer = ids[index];
 
             var equal = new Btn(Colors, "Поровну", Look.Chip, () => Later(() =>
             {
@@ -313,7 +352,7 @@ namespace SplitBill
 
         void Warn(string text)
         {
-            MessageBox.Show(this, text, "Заведение", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Msg.Say(this, Colors, "Заведение", text);
         }
 
         void Save()
@@ -347,8 +386,7 @@ namespace SplitBill
             if (!saved && Visible && (imported || Snapshot() != initial))
             {
                 var question = imported ? "Чек не будет добавлен в расчёт." : "Изменения в этом заведении пропадут.";
-                if (MessageBox.Show(this, question, "Выйти без сохранения?", MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Question) != DialogResult.Yes)
+                if (!Msg.Ask(this, Colors, "Выйти без сохранения?", question, "Выйти", "Остаться"))
                     e.Cancel = true;
             }
             base.OnFormClosing(e);

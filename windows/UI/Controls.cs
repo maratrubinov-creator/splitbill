@@ -266,6 +266,96 @@ namespace SplitBill
         }
     }
 
+    /// Выпадающий список в стиле остальных полей. Выбор — через меню с такими же цветами.
+    public class Dropdown : Control
+    {
+        readonly Palette colors;
+        readonly IList<string> items;
+        bool hover;
+        public int Index;
+        public event Action<int> Changed;
+
+        public Dropdown(Palette colors, string label, IList<string> items, int index)
+        {
+            this.colors = colors;
+            this.items = items;
+            Index = index;
+            AccessibleName = label;
+            Font = Ui.Body;
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Height = Ui.S(38);
+            Click += (s, e) => Open();
+        }
+
+        void Open()
+        {
+            var menu = new ContextMenuStrip
+            {
+                Renderer = new ToolStripProfessionalRenderer(new MenuColors(colors)) { RoundedEdges = false },
+                Font = Ui.Body, ShowImageMargin = false, BackColor = colors.Card, ForeColor = colors.Text,
+                MinimumSize = new Size(Width, 0),
+            };
+            for (var i = 0; i < items.Count; i++)
+            {
+                var index = i;
+                var item = new ToolStripMenuItem(items[i]) { ForeColor = colors.Text, Checked = i == Index, Padding = new Padding(Ui.S(6)) };
+                item.Click += (s, e) =>
+                {
+                    Index = index;
+                    Invalidate();
+                    if (Changed != null) Changed(index);
+                };
+                menu.Items.Add(item);
+            }
+            menu.Show(this, new Point(0, Height));
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent == null ? colors.Back : Parent.BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(4)))
+            using (var brush = new SolidBrush(hover ? colors.Selected : colors.Card))
+            using (var pen = new Pen(colors.Line))
+            {
+                g.FillPath(brush, path);
+                g.DrawPath(pen, path);
+            }
+            TextRenderer.DrawText(g, Index >= 0 && Index < items.Count ? items[Index] : "", Font,
+                new Rectangle(Ui.S(12), 0, Width - Ui.S(44), Height), colors.Text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (Ui.Icons != null)
+                TextRenderer.DrawText(g, "\uE70D", new Font(Ui.IconFamily, 9f), new Rectangle(Width - Ui.S(32), 0, Ui.S(24), Height),
+                    colors.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+            else
+                TextRenderer.DrawText(g, "▾", Font, new Rectangle(Width - Ui.S(32), 0, Ui.S(24), Height),
+                    colors.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+        }
+    }
+
+    /// Цвета выпадающих меню под палитру приложения.
+    public class MenuColors : ProfessionalColorTable
+    {
+        readonly Palette colors;
+        public MenuColors(Palette colors) { this.colors = colors; UseSystemColors = false; }
+        public override Color ToolStripDropDownBackground { get { return colors.Card; } }
+        public override Color MenuBorder { get { return colors.Line; } }
+        public override Color MenuItemBorder { get { return colors.Selected; } }
+        public override Color MenuItemSelected { get { return colors.Selected; } }
+        public override Color MenuItemSelectedGradientBegin { get { return colors.Selected; } }
+        public override Color MenuItemSelectedGradientEnd { get { return colors.Selected; } }
+        public override Color ImageMarginGradientBegin { get { return colors.Card; } }
+        public override Color ImageMarginGradientMiddle { get { return colors.Card; } }
+        public override Color ImageMarginGradientEnd { get { return colors.Card; } }
+        public override Color CheckBackground { get { return colors.Tint; } }
+        public override Color CheckSelectedBackground { get { return colors.Tint; } }
+    }
+
     public enum Look { Filled, Outlined, Plain, Chip, Card, Nav }
 
     public class Btn : Button

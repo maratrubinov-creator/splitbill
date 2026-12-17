@@ -98,6 +98,12 @@ namespace SplitBill
                         Shoot(dialog, prefix + "5-item.png");
                         dialog.Hide();
                     }
+                    using (var dialog = new MessageDialog(colors, "Удалить расчёт?", "«Расчёт от 14.12.2026» нельзя будет восстановить.", "Удалить", "Отмена"))
+                    {
+                        dialog.Show(form);
+                        Shoot(dialog, prefix + "5b-confirm.png");
+                        dialog.Hide();
+                    }
                     form.Height = 1500;
                     Shoot(form, prefix + "6-calc-full.png");
                     form.ScrollToEnd();

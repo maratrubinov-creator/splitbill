@@ -181,7 +181,7 @@ namespace SplitBill
 
         void Say(string text)
         {
-            MessageBox.Show(this, text, "Кто кому должен", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Msg.Say(this, colors, "Кто кому должен", text);
         }
 
         // ---- Расчёт ----
@@ -453,8 +453,8 @@ namespace SplitBill
                 };
                 var delete = new Btn(colors, "Удалить", Look.Plain, () =>
                 {
-                    if (MessageBox.Show(this, "«" + meeting.Name + "» нельзя будет восстановить.", "Удалить расчёт?",
-                            MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    if (Msg.Ask(this, colors, "Удалить расчёт?", "«" + meeting.Name + "» нельзя будет восстановить.",
+                            "Удалить", "Отмена"))
                         Later(() => store.Delete(meeting));
                 });
                 content.Add(new Line(open, delete));
