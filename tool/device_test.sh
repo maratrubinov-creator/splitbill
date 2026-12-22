@@ -14,7 +14,7 @@ adb uninstall "$pkg.test"
 adb uninstall "$pkg"
 
 # Обновление: ставим прежнюю Flutter-версию, кладём её данные и ставим новую поверх.
-curl -fsSL -o old.apk https://github.com/maratrubinov-creator/splitbill-releases/releases/download/build-8/splitbill.apk
+curl -fsSL -o old.apk https://github.com/maratrubinov-creator/splitbill/releases/download/build-8/splitbill.apk
 adb install old.apk
 adb root
 adb wait-for-device

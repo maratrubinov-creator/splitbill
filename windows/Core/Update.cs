@@ -20,7 +20,7 @@ namespace SplitBill
         public string Url;
         public string SigUrl;
 
-        const string Latest = "https://api.github.com/repos/maratrubinov-creator/splitbill-releases/releases/latest";
+        const string Latest = "https://api.github.com/repos/maratrubinov-creator/splitbill/releases/latest";
 
         /// Номер сборки записывается в версию файла при сборке на GitHub.
         public static int Current

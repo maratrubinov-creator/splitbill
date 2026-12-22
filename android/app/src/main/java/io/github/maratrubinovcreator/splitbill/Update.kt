@@ -14,7 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 
-private const val LATEST = "https://api.github.com/repos/maratrubinov-creator/splitbill-releases/releases/latest"
+private const val LATEST = "https://api.github.com/repos/maratrubinov-creator/splitbill/releases/latest"
 
 data class Update(val build: Int, val url: String)
 
