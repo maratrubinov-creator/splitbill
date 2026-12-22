@@ -2,7 +2,7 @@ name: check
 
 on:
   push:
-    branches: [ui, migration/update-channels-20261222]
+    branches: [ui]
 
 permissions:
   contents: read
@@ -99,7 +99,7 @@ jobs:
 
   screenshots:
     needs: [android, windows]
-    if: always() && github.ref == 'refs/heads/ui'
+    if: always()
     permissions:
       contents: write
     runs-on: ubuntu-latest
