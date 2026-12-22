@@ -1,0 +1,38 @@
+name: Preserve upstream history
+on:
+  push:
+    branches: [maintenance/import-20261222]
+    paths: [.github/workflows/import-history.yml]
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'maratrubinov-creator/splitbill'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Join verified histories without replacing current files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch -q --no-tags origin refs/heads/main
+          base=$(git rev-parse FETCH_HEAD)
+          test "$base" = 51d50726ed739a82d5a8e2e8b64678f74d197617
+          git switch -q --detach "$base"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          parents=(-p "$base")
+          git fetch -q --no-tags https://github.com/maratrubinov-creator/splitbill-releases.git refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = de77a946a4799bb725d2ad9bc3e8e40168531317
+          parents+=(-p de77a946a4799bb725d2ad9bc3e8e40168531317)
+
+          result=$(git commit-tree "$base^{tree}" "${parents[@]}" -m "Preserve splitbill-releases history without changing the current tree")
+          git diff --exit-code "$base" "$result"
+          git fsck --full --no-dangling
+          ref=refs/heads/integration/history-20261222
+          gh auth setup-git
+          git push origin "$result:$ref"
+          test "$(git ls-remote origin "$ref" | cut -f1)" = "$result"
